@@ -142,7 +142,7 @@ All randomness is seeded. Courses come from
 flag says otherwise. Evaluation plays one episode per course with the most
 likely action, so it gives the same result every time on the same device.
 
-**1. Check the simulator and the bot** (about 15 minutes on a CPU):
+**1. Check the simulator and the bot** (about 25 minutes on a CPU):
 
 ```bash
 python -m pytest tests -q        # physics parity with prismarine-physics, Python/JavaScript parity, courses, env
