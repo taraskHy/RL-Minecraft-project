@@ -19,6 +19,12 @@ from .env import ACTION_DIMS, OBS_DIM, OBS_DIM_EXT, OBS_LAYOUT, OBS_LAYOUT_EXT
 
 
 class RunningNorm(nn.Module):
+    """Running mean and variance of the observations, used to normalise the network's input.
+
+    The statistics are kept in float64 and updated with Chan's parallel algorithm from whole batches. The
+    normalised observation is clipped to [-clip, clip] and multiplied by a column mask, so that observation
+    parts hidden from the policy (``hidden_parts``) are always zero.
+    """
     def __init__(self, dim: int, clip: float = 5.0, eps: float = 1e-4):
         super().__init__()
         self.register_buffer("mean", torch.zeros(dim, dtype=torch.float64))
@@ -31,6 +37,7 @@ class RunningNorm(nn.Module):
 
     @torch.no_grad()
     def update(self, x: torch.Tensor) -> None:
+        """Fold a batch of observations ``x`` (B, dim) into the running mean and variance."""
         x = x.to(torch.float64)
         bm, bv, bc = x.mean(0), x.var(0, unbiased=False), x.shape[0]
         delta = bm - self.mean
@@ -41,11 +48,17 @@ class RunningNorm(nn.Module):
         self.count = tot
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Normalise ``x`` with the current statistics, clip it, and zero the masked columns."""
         std = torch.sqrt(self.var + 1e-8).to(x.dtype)
         return ((x - self.mean.to(x.dtype)) / std).clamp(-self.clip, self.clip) * self.mask.to(x.dtype)
 
 
 def mlp(sizes, act=nn.ELU, out_gain=1.0):
+    """A fully connected network with ELU activations between the layers of ``sizes``.
+
+    Weights are orthogonally initialised (gain sqrt(2) in the hidden layers, ``out_gain`` in the last one)
+    and biases start at zero, the usual PPO initialisation.
+    """
     layers = []
     for i in range(len(sizes) - 1):
         lin = nn.Linear(sizes[i], sizes[i + 1])
@@ -59,6 +72,13 @@ def mlp(sizes, act=nn.ELU, out_gain=1.0):
 
 
 class ActorCritic(nn.Module):
+    """The PPO actor-critic: observation normaliser, policy network and value network.
+
+    The actor outputs one categorical distribution per action component (``ACTION_DIMS``: move, strafe,
+    jump, sprint, yaw step); the components are sampled independently and their log-probabilities add up.
+    The critic is a separate MLP of the same size that predicts the state value. ``export`` writes the
+    weights to the JSON format the Mineflayer bot loads (bridge/policy.js).
+    """
     def __init__(self, obs_dim: int = OBS_DIM, hidden=(512, 256, 128), action_dims=ACTION_DIMS,
                  hidden_parts: tuple = ()):
         super().__init__()
@@ -77,12 +97,19 @@ class ActorCritic(nn.Module):
         self.critic = mlp((obs_dim, *hidden, 1), out_gain=1.0)
 
     def logits(self, obs_n: torch.Tensor):
+        """Logits of every action component for normalised observations, as a tuple split by ``action_dims``."""
         return torch.split(self.actor(obs_n), self.action_dims, dim=-1)
 
     def value(self, obs_n: torch.Tensor) -> torch.Tensor:
+        """State-value estimate V(s) for normalised observations, shape (B,)."""
         return self.critic(obs_n).squeeze(-1)
 
     def act(self, obs: torch.Tensor, deterministic: bool = False):
+        """Choose actions for raw observations ``obs``.
+
+        Returns (actions (B, 5), summed log-probability (B,), value (B,)). With ``deterministic`` every
+        component takes its most likely value (used for every evaluation); otherwise it is sampled.
+        """
         obs_n = self.norm(obs)
         logits = self.logits(obs_n)
         acts, logp = [], 0.0
@@ -94,6 +121,7 @@ class ActorCritic(nn.Module):
         return torch.stack(acts, -1), logp, self.value(obs_n)
 
     def evaluate(self, obs_n: torch.Tensor, actions: torch.Tensor):
+        """Log-probability, entropy and value of stored ``actions`` under the current policy (PPO update)."""
         logits = self.logits(obs_n)
         logp, ent = 0.0, 0.0
         for i, lg in enumerate(logits):

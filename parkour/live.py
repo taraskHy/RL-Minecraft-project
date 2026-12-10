@@ -44,6 +44,7 @@ SETTLE_TICKS = 10
 
 
 def pick_courses(per_level: int, n_jumps: int = 10, pool_per_level: int = 200, obstacles: bool = False) -> list[C.Course]:
+    """The first ``per_level`` held-out test courses of each level (family 1, or 4 with ``obstacles``)."""
     levels = C.load_levels()
     if obstacles:
         allc = obstacle_courses(levels, pool_per_level, n_jumps)
@@ -56,6 +57,9 @@ def pick_courses(per_level: int, n_jumps: int = 10, pool_per_level: int = 200, o
 
 
 def load_model(checkpoint: Path, device) -> ActorCritic:
+    """Load a checkpoint into an ``ActorCritic`` in eval mode, with the network size and hidden parts it was
+    trained with.
+    """
     ck = torch.load(checkpoint, map_location=device, weights_only=False)
     hidden = tuple(ck["config"].get("hidden", (512, 256, 128)))
     parts = tuple(p for p in ck["config"].get("hide", "").split(",") if p)
@@ -98,6 +102,9 @@ def replay(courses: list[C.Course], episodes: list[dict]) -> list[dict]:
 
 
 def main(argv=None):
+    """Command line: play held-out courses with the bot (offline or in real Minecraft) and compare with the
+    simulator.
+    """
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--checkpoint", required=True)
     ap.add_argument("--out", required=True)

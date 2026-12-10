@@ -44,6 +44,7 @@ from .train import (OBSTACLE_TEST_FAMILY, OBSTACLE_VALIDATION_FAMILY, TEST_SEED_
 
 @dataclass
 class RouteTrainConfig:
+    """Every setting of a router training run; each field is also a command-line flag."""
     run: str = "route-dev"
     seed: int = 0
     device: str = "cuda"
@@ -91,6 +92,7 @@ class RouteTrainConfig:
 
 
 def held_out_hashes() -> set:
+    """Fingerprints of the test and validation courses (families 1, 2, 4 and 5), kept out of training."""
     levels = C.load_levels()
     out = set()
     for fam in (TEST_SEED_FAMILY, VALIDATION_FAMILY):
@@ -101,6 +103,7 @@ def held_out_hashes() -> set:
 
 
 def validation_pools(per_level: int, device):
+    """The validation courses (families 2 and 5) as pools with their route tables, for model selection."""
     levels = C.load_levels()
     std = held_out_courses(levels, per_level, 10, family=VALIDATION_FAMILY)
     obs = held_out_courses(levels, per_level, 10, obstacle_prob=0.5, family=OBSTACLE_VALIDATION_FAMILY)
@@ -112,6 +115,9 @@ def validation_pools(per_level: int, device):
 
 
 def router_choosers(net: RoutePolicy, deterministic: bool):
+    """The two callbacks the routed evaluation uses: ``choose`` (a route decision, with its log-probability
+    and value) and ``fill`` (the argmax pick used to fill the remaining platform slots).
+    """
     def choose(feats, ok, inview):
         a, logp, v = net.act(feats, ok, inview, deterministic=deterministic)
         return a, (logp, v)
@@ -122,6 +128,7 @@ def router_choosers(net: RoutePolicy, deterministic: bool):
 
 
 def evaluate_router(net, jumper, vals: dict, rcfg: RouteConfig, max_ticks: int = 4000) -> dict:
+    """Success of the router (argmax) on the validation pools, with the frozen jumper playing the jumps."""
     net.eval()
     choose, fill = router_choosers(net, True)
     out = {}
@@ -153,6 +160,7 @@ class Transitions:
         self.succ = []  # (earlier id, later id) links
 
     def accumulate(self, reward: torch.Tensor, gamma: float):
+        """Add one tick's reward, discounted, to every open decision."""
         o = self.open
         self.acc_r = torch.where(o, self.acc_r + self.acc_d * reward.to(torch.float64), self.acc_r)
         self.acc_d = torch.where(o, self.acc_d * gamma, self.acc_d)
@@ -180,6 +188,7 @@ class Transitions:
         self.open[rows] = False
 
     def open_new(self, rows, feats, ok, inview, act, logp, val, label):
+        """Start new decisions for ``rows`` with their tokens, action, log-probability, value and label."""
         self.feats[rows], self.ok[rows], self.inview[rows] = feats, ok, inview
         self.act[rows], self.logp[rows], self.val[rows], self.label[rows] = act, logp, val, label
         self.acc_r[rows] = 0
@@ -187,10 +196,12 @@ class Transitions:
         self.open[rows] = True
 
     def drop(self, rows: torch.Tensor):
+        """Discard the open decisions of ``rows`` (e.g. on a reset) without closing them."""
         self.open[rows] = False
         self.last[rows.cpu()] = -1
 
     def batch(self, lam: float):
+        """The closed decisions as one training batch with GAE advantages and returns; then clear them."""
         if not self.closed:
             return None
         b = {k: torch.cat([c[k] for c in self.closed]) for k in self.closed[0]}
@@ -224,6 +235,9 @@ def oracle_label(cidx: torch.Tensor, ok: torch.Tensor, cp: torch.Tensor) -> torc
 
 
 def train(cfg: RouteTrainConfig) -> Path:
+    """Run PPO for the router and return the run directory (runs/NAME). One transition per route decision
+    (semi-MDP): the reward is accumulated, discounted per tick, until the next decision.
+    """
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
     dev = cfg.device
@@ -362,6 +376,9 @@ def train(cfg: RouteTrainConfig) -> Path:
 
 
 def update(net, opt, b, cfg: RouteTrainConfig, bc_w: float, fb: dict | None = None) -> dict:
+    """PPO epochs over one iteration's route decisions (plus optional behaviour-cloning losses); returns the mean
+    losses.
+    """
     stats = {"pi": 0.0, "v": 0.0, "ent": 0.0, "kl": 0.0, "bc": 0.0, "bc_acc": 0.0, "fill": 0.0, "fill_acc": 0.0, "updates": 0}
     if b is None or b["r"].shape[0] < 64:
         return stats
@@ -418,6 +435,7 @@ def update(net, opt, b, cfg: RouteTrainConfig, bc_w: float, fb: dict | None = No
 
 
 def parse_args(argv=None) -> RouteTrainConfig:
+    """Build a ``RouteTrainConfig`` from command-line flags."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for f in fields(RouteTrainConfig):
         v = f.default

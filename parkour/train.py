@@ -67,6 +67,7 @@ def level_groups() -> dict:
 
 
 def skill_tables(groups) -> dict:
+    """Level tables of the given skill groups (skills mode): group name -> list of levels of JumpSpecs."""
     return {g: C.load_levels(**SKILL_GROUPS[g][0]) for g in groups}
 
 
@@ -114,6 +115,7 @@ def group_scores(*per_level: dict) -> dict:
 
 
 def macro_score(groups: dict) -> float:
+    """Mean success over the skill groups present in ``groups`` (each group weighs the same)."""
     present = [groups[g] for g in GROUP_ORDER if g in groups]
     return sum(present) / len(present)
 
@@ -196,6 +198,11 @@ def distill_kl(student_logits, teacher_lp: torch.Tensor) -> torch.Tensor:
 
 @dataclass
 class TrainConfig:
+    """Every setting of a training run. Each field is also a command-line flag (``--field-name``).
+
+    The defaults are the PPO and environment settings the reported results use; experiments change them
+    through flags, never by editing the defaults (HANDOFF.md section 5).
+    """
     run: str = "dev"
     seed: int = 0
     device: str = "cuda"
@@ -282,11 +289,17 @@ class TrainConfig:
 
 
 def course_hash(c: C.Course) -> str:
+    """Fingerprint of a course's platforms, used to keep training courses out of the held-out sets."""
     return hashlib.sha1(c.platforms.tobytes()).hexdigest()
 
 
 def held_out_courses(levels, per_level: int, n_jumps: int, obstacle_prob: float = 0.0,
                      family: int = TEST_SEED_FAMILY, ice_prob: float = 0.0) -> list[C.Course]:
+    """The fixed held-out courses of one seed family: ``per_level`` courses of ``n_jumps`` jumps per level.
+
+    Level L's courses come from ``numpy.random.default_rng([2026, family, L])``, so the same family always
+    gives exactly the same courses (family 1 test, 2 validation, 4 obstacle test, 5 obstacle validation).
+    """
     out = []
     for L in range(len(levels)):
         rng = np.random.default_rng([2026, family, L])
@@ -314,6 +327,7 @@ class CourseFactory:
         self.plan = [(gid, tables[g], L, cfg.ice_prob if g == "basic" else 0.0) for gid, g, L in skill_plan(groups)]
 
     def make(self, k: int) -> list[C.Course]:
+        """Generate ``k`` fresh training courses (seed family 0), skipping any that equal a held-out course."""
         rng = np.random.default_rng([2026, 0, self.cfg.seed, self.batch])
         self.batch += 1
         out = []
@@ -334,10 +348,12 @@ class CourseFactory:
 
 
 def load_demos(path: str) -> list[dict]:
+    """Read the demonstrations (course, start, yaw and actions) from a demonstrations JSON file."""
     return json.loads(Path(path).read_text())["demos"]
 
 
 def demo_course(d: dict, level: int) -> C.Course:
+    """A course that starts where demonstration ``d`` starts, labelled with ``level``."""
     c = C.Course.from_json(d["course"])
     return C.Course(c.platforms, np.array(d["start"], dtype=np.float64), float(d["yaw"]), level=level,
                     specs=c.specs, extra=c.extra, name="demo")
@@ -458,6 +474,17 @@ def _save(obj, path: Path):
 
 
 def train(cfg: TrainConfig) -> Path:
+    """Run PPO training with ``cfg`` and return the run directory (runs/NAME).
+
+    Each iteration collects ``rollout`` ticks from ``num_envs`` parallel environments, computes GAE
+    advantages (time-limit truncations are bootstrapped from the value of the final observation), and runs
+    ``epochs`` x ``minibatches`` clipped PPO updates with dual clipping, value clipping, an entropy bonus,
+    gradient clipping and a KL-adaptive learning rate (an update stops early above ``kl_stop``). The
+    curriculum (``LevelSampler``) moves to harder levels as the agent succeeds. Every ``eval_every``
+    iterations the policy is evaluated on the validation family (which picks ``checkpoints/best.pt``) and,
+    unless ``test_once``, on the test families, which are only reported. Logs: train_log.csv,
+    eval_log.csv, eval_val_log.csv, summary.json.
+    """
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
     dev = torch.device(cfg.device)
@@ -952,6 +979,7 @@ def train(cfg: TrainConfig) -> Path:
 
 
 def parse_args(argv=None) -> TrainConfig:
+    """Build a ``TrainConfig`` from command-line flags (one flag per field, ``--reward-*`` for the reward)."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     base = TrainConfig()
     for f in dataclasses.fields(TrainConfig):

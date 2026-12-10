@@ -18,6 +18,14 @@ real Minecraft server, on new courses.
 **The course report:** [docs/report_draft.md](docs/report_draft.md), exported in the submission format as `results/report_draft.pdf`.
 **Results page:** `results/showcase.html` (open it in a browser).
 
+**Where to look first (course code requirements):**
+
+| Requirement | Where it is met |
+| --- | --- |
+| Clean, organized, commented RL agent code | The agent is the `parkour/` package: [environment and reward](parkour/env.py), [actor-critic network](parkour/model.py), [PPO training](parkour/train.py), [course generator](parkour/courses.py). Every module opens with a docstring that explains its part; the map is in [How it works](#how-it-works). |
+| Reproducibility | [Reproduce the results](#reproduce-the-results): exact commands, seeds and the files each number comes from; the trained weights are in Git (`results/final_policy.pt`); `tests/` checks the simulator against the real physics library. |
+| Version control | This Git repository: one commit per result with the evidence under `results/`, work on branches merged by pull request ([Version control](#version-control)). |
+
 ## Results so far
 
 Final policy: `obstacles-g995` (discount 0.995), chosen on the validation courses.
@@ -67,12 +75,17 @@ parkour/feasibility.py  which jumps are possible, and how forgiving each one is 
 parkour/env.py          batched GPU environment: observation, reward, termination, curriculum
 parkour/model.py        actor-critic network, exported to JSON for the bot
 parkour/train.py        PPO training and held-out evaluation
+parkour/planner.py      greedy route planner: finds the next platforms from the blocks around the bot
+parkour/route_*.py      the learned router (a second PPO agent that picks the next platform)
 parkour/live.py         run a policy in real Minecraft (or offline on Mineflayer's physics) and compare
 parkour/server.py       local void-world Minecraft server
 bridge/policy.js        the bot's observation, rules and network (mirrors the Python code)
 bridge/parkour_bot.js   the live Mineflayer bot
 bridge/offline_bot.js   the same bot loop on prismarine-physics without a server
 tests/                  physics parity with the real engine, JS/Python parity, env and course checks
+scripts/                one-off studies, page and video builders; reproduce_final_policy.py re-checks the headline numbers
+configs/                jump difficulty levels and course settings written by the feasibility study
+results/                shipped policies, archived run logs and every reported table (results/README.md)
 ```
 
 ## Quick start (Windows)
@@ -98,6 +111,98 @@ run.cmd live --checkpoint runs\my-first-run\checkpoints\best.pt --out runs\live-
 
 With `--viewer`, join `127.0.0.1:25570` in Minecraft Java 1.21.4. The bot puts
 you in spectator mode, and from the second course on your camera follows it.
+
+## Quick start (Linux or macOS, CPU only)
+
+Without an NVIDIA GPU, the tests and every evaluation of the checkpoints in
+`results/` still run on the CPU; training is practical only on a GPU.
+Python 3.12 or newer and Node.js 22 are needed.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt     # torch 2.11.0 from PyPI runs on the CPU too
+# The JavaScript bot and the physics parity tests need the bridge packages:
+(cd bridge && CI=true npx -y pnpm@11.25.0 install --frozen-lockfile --ignore-scripts --store-dir ../.local/pnpm-store)
+mkdir -p .local/runtime/node && ln -s "$(which node)" .local/runtime/node/node.exe   # the tests look for node.exe
+.venv/bin/python -m pytest tests -q
+```
+
+The `run.cmd` commands map to plain modules: `run.cmd train ...` is
+`python -m parkour.train ...`, `run.cmd offline ...` is
+`python -m parkour.live --offline ...`, `run.cmd report` is
+`python -m parkour.report` (that one needs the training PC's `runs/`).
+
+## Reproduce the results
+
+All randomness is seeded. Courses come from
+`numpy.random.default_rng([2026, family, level])`: family 0 trains, 2
+(standard) and 5 (obstacles) pick checkpoints, and 1 (standard) and 4
+(obstacles) are the test sets, which are only reported, never used to choose
+(`parkour/train.py`, `held_out_courses`). Training uses `--seed 0` unless a
+flag says otherwise. Evaluation plays one episode per course with the most
+likely action, so it gives the same result every time on the same device.
+
+**1. Check the simulator and the bot** (about 15 minutes on a CPU):
+
+```bash
+python -m pytest tests -q        # physics parity with prismarine-physics, Python/JavaScript parity, courses, env
+```
+
+**2. The final policy's headline numbers from the weights in Git**
+(simulator; the first two rows of the results table):
+
+```bash
+python scripts/reproduce_final_policy.py                 # 2 x 1,200 test courses; 13 min on a cloud CPU
+python scripts/reproduce_final_policy.py --per-level 20  # a quick, noisier subset
+```
+
+It prints the success rate per level next to the reported 98.4% (standard)
+and 95.2% (obstacles).
+
+**3. Retrain the final policy** (GPU; 120 + 44 minutes on an RTX 5080). The
+two runs behind `results/final_policy.pt`, with the settings stored in
+`results/runs/main-g995/config.json` and `results/runs/obstacles-g995/config.json`:
+
+```bash
+python -m parkour.train --run main-g995 --gamma 0.995                       # 3,000 iterations, seed 0
+python -m parkour.train --run obstacles-g995 --gamma 0.995 --iterations 1000 --obstacle-prob 0.3 \
+    --init-from runs/main-g995/checkpoints/latest.pt                        # obstacle fine-tune
+python scripts/reproduce_final_policy.py --checkpoint runs/obstacles-g995/checkpoints/best.pt
+```
+
+`best.pt` is the checkpoint with the highest validation score. Logs go to
+`runs/NAME/` (`train_log.csv`, `eval_log.csv`, `eval_val_log.csv`,
+`summary.json`); the archived logs of the original runs are in
+`results/runs/NAME/`. GPU arithmetic is not bit-for-bit deterministic, so a
+retrained policy matches the reported numbers within run-to-run variation
+(the three seeds of the hyperparameter study are in
+[results/README.md](results/README.md)), not exactly.
+
+**4. The other rows of the results table:**
+
+```bash
+python -m parkour.jumpeval --checkpoint results/final_policy.pt --out jumps.json      # every jump type alone
+python -m parkour.planner --checkpoint results/final_policy.pt --family 1             # route planner, standard test
+python -m parkour.planner --checkpoint results/final_policy.pt --family 1 --obstacles # route planner, obstacle test
+python -m parkour.live --offline --checkpoint results/final_policy.pt --per-level 10 --out runs/offline-check   # JavaScript bot, no server
+python -m parkour.live --offline --obstacles --checkpoint results/final_policy.pt --per-level 10 --out runs/offline-obstacles
+python -m parkour.live --checkpoint results/final_policy.pt --per-level 10 --out runs/live-check   # real Minecraft (Windows PC, EULA accepted)
+```
+
+Each result in [results/README.md](results/README.md) names the run or file it
+comes from; `python -m parkour.report` regenerates that page from the run files
+on the training PC.
+
+## Version control
+
+The project is developed in Git on GitHub. Each experiment or fix is one
+commit that also adds its evidence (logs under `results/runs/`, summaries
+under `results/`), so the history shows how every reported number was
+produced. New work goes on a branch and is merged into `main` through a pull
+request, with `pytest tests` passing. Trained weights that results are quoted
+from are never overwritten: a new policy gets a new file and the old one is
+kept (`final_policy_v1.pt`). [AGENTS.md](AGENTS.md) lists the rules every
+contributor follows, and [HANDOFF.md](HANDOFF.md) keeps a dated session log.
 
 ## Rules that keep the results honest
 
