@@ -57,7 +57,7 @@ from . import physics
 from .env import (OBS_DIM, OBS_DIM_EXT, OBS_DIM_WATER, STAND_EPS, YAW_STEPS_DEG, CoursePool, EnvConfig, FirstEpisode,
                   Observer, ParkourEnv, act_tick, action_to_controls, standing_on)
 from .model import default_device, load_model
-from .neo_dagger import ELITE, HORIZON, neo_takeoffs, start_distribution, state_of
+from .neo_dagger import ELITE, HORIZON, neo_takeoffs, safe, start_distribution, state_of
 from .paths import ROOT
 from .train import TEST_SEED_FAMILY, VALIDATION_FAMILY, course_hash, held_out_courses
 
@@ -636,11 +636,7 @@ def search(pool: CoursePool, rules: Rules, arrivals: list[dict], device, cfg: As
             touched = tch < 0
         for t in range(T):
             s = act_tick(pool.world, cidx, s, torch.stack([acts[k][:, t] for k in HEADS], -1))
-            if pool.world.water is None:
-                alive &= ~rules.on_obstacle(s, cidx) & (s.pos[:, 1] > top_r - 1.0)
-            else:  # in water (a pool between the platforms): neither the fall line nor an obstacle
-                wet = physics.in_water(pool.world, cidx, s.pos)
-                alive &= ~(rules.on_obstacle(s, cidx) & ~wet) & ((s.pos[:, 1] > top_r - 1.0) | wet)
+            alive &= safe(pool, s, cidx, top_r, rules.on_obstacle(s, cidx))
             on = standing_on(pool, s, cidx)
             now = on.gather(1, tgt[:, None]).squeeze(1) & alive & ~landed
             dist = torch.linalg.norm(s.pos - goal_r, dim=-1)

@@ -137,6 +137,15 @@ def policy_prior(model, pool: CoursePool, arrivals: list[dict], device) -> dict:
     return {k: torch.stack(v, 1) for k, v in probs.items()}
 
 
+def safe(pool: CoursePool, s: physics.PlayerState, cidx: torch.Tensor, tops: torch.Tensor, obstacle: torch.Tensor):
+    """Rows not on an obstacle and above the fall line (1 below ``tops``); in water neither rule applies."""
+    above = s.pos[:, 1] > tops - 1.0
+    if pool.world.water is None:
+        return ~obstacle & above
+    wet = physics.in_water(pool.world, cidx, s.pos)
+    return ~(obstacle & ~wet) & (above | wet)
+
+
 def start_distribution(A: int, T: int, device, prior: dict | None = None, weight: float = 0.0) -> dict:
     """The search's first action distribution, (A, T, K) per head: mostly forward with sprint, the yaw near 0;
     mixed with a policy ``prior`` (``policy_prior``) at ``weight``."""
@@ -182,11 +191,7 @@ def search(pool: CoursePool, arrivals: list[dict], device, samples: int, iterati
         closest = torch.full((n,), 1e9, dtype=torch.float64, device=device)
         for t in range(T):
             s = act_tick(pool.world, cidx, s, torch.stack([acts[k][:, t] for k in HEADS], -1))
-            if pool.world.water is None:
-                alive &= ~on_obstacle(pool, s, cidx) & (s.pos[:, 1] > tops - 1.0)
-            else:  # (as neo_assist.search: in water neither the fall line nor an obstacle)
-                wet = physics.in_water(pool.world, cidx, s.pos)
-                alive &= ~(on_obstacle(pool, s, cidx) & ~wet) & ((s.pos[:, 1] > tops - 1.0) | wet)
+            alive &= safe(pool, s, cidx, tops, on_obstacle(pool, s, cidx))
             on = standing_on(pool, s, cidx)
             now = on.gather(1, target[:, None]).squeeze(1) & alive & ~landed
             land_tick = torch.where(now, torch.full_like(land_tick, t + 1), land_tick)
@@ -261,11 +266,7 @@ def _rollout(model, pool, arrivals, idx, given, fixed, device):
             a = torch.where(landed[:, None], torch.zeros_like(a), a)
             played[:, t] = a
             s = act_tick(pool.world, cidx, s, a)
-            if pool.world.water is None:
-                alive &= ~on_obstacle(pool, s, cidx) & (s.pos[:, 1] > tops - 1.0)
-            else:  # (as neo_assist.search: in water neither the fall line nor an obstacle)
-                wet = physics.in_water(pool.world, cidx, s.pos)
-                alive &= ~(on_obstacle(pool, s, cidx) & ~wet) & ((s.pos[:, 1] > tops - 1.0) | wet)
+            alive &= safe(pool, s, cidx, tops, on_obstacle(pool, s, cidx))
             cp, stand = _advance(pool, s, cidx, cp, target)
             touched = touched | stand.gather(1, touch.clamp(min=0)[:, None]).squeeze(1)
             now = stand.gather(1, target[:, None]).squeeze(1) & alive & ~landed & touched
