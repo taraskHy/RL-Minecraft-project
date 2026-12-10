@@ -2,26 +2,11 @@
 
     python scripts/gate_headroom.py [--out results/skills/gate_headroom.json]
 
-Run after skills-hh-ft and neo-combined-r1 have finished, so that every expert is current. Every expert plays
-the four groups' validation sets (basic, ice, advanced, extra: families 2, 5 and ice 17, 100 courses per level
-and part, the sets of parkour.skills matrix) and its success on every course is kept. Then, per group and as the
-mean over the four groups:
-  - each expert alone;
-  - a perfect group-level gate: the best expert on each group;
-  - a perfect per-course gate: a course counts when any expert completes it.
-Rule fixed before the measurement (requests of 29 Oct): build the gate only if the per-course ceiling of the
-experts is at least 2 points above the best single network on the mean over the four groups; otherwise the
-measurement is the reason one distilled network is the design. The best single network is the student with the
-highest validation mean over the four groups at its best.pt (summary.json) among combined-distill,
-skills-hh-ft and neo-combined-r1, ties to the earlier. The per-course ceiling knows each outcome in advance, so
-it overstates what a gate can learn; a gate that switches at each landing could also mix experts within a
-course, which this does not measure.
-
-Experts: the final policy, the best ice specialist (g995-ice: the highest validation mean over basic and ice
-among the ice-trained runs, ties to the earlier, as the matrix chose the basic teacher), the neo policy,
-g995-extra and the three students. g995-ice-s11, tied with g995-ice on that mean, is measured as a sensitivity
-check and kept out of the rule. Same evaluation as the matrix: deterministic policy, stall 200, compact ice,
-batches of 600 courses.
+Every expert plays the four groups' validation sets (as parkour.skills matrix) and its success per course is kept.
+Per group and on the four-group mean: each expert alone, a perfect group-level gate, and a perfect per-course gate
+(any expert completes the course). Rule fixed before the measurement: build the gate only if the per-course ceiling
+is at least 2 points above the best single network (the best student among combined-distill, skills-hh-ft and
+neo-combined-r1). The ceiling knows each outcome in advance, so it overstates what a gate can learn.
 """
 import argparse
 import json

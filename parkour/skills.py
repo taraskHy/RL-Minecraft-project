@@ -6,15 +6,11 @@
     python -m parkour.skills matrix --split test --groups ice --candidate ... --out results/skills/test_ice.json
     python -m parkour.skills matrix --split test --groups advanced --parts obstacles ...   # only what was never tested
 
-Simulator, deterministic policy. Every candidate plays the skills-mode held-out sets of the chosen groups
-(``parkour.train.skill_sets``: validation families 2/5 and ice 17 by default, 100 courses per level;
-``--split test``: 1/4 and ice 16, 200 per level, only for the one report after training). The output has each
-candidate's success per group (standard courses, obstacle courses, both) and per level. Finished candidates
-are written after each one, and a restarted command skips them.
+Every candidate plays the skills-mode held-out sets (``parkour.train.skill_sets``; validation by default, ``--split
+test`` only for the final report); the output has its success per group and level, saved after each candidate.
 
-``choose`` applies the rules fixed before any run, on validation only: each group's teacher is the candidate
-with the highest validation success on that group (basic: the mean of basic and ice), and the student starts
-from the candidate with the highest mean over basic, ice, advanced and extra. Ties go to the earlier candidate.
+``choose`` (validation only): each group's teacher is the best candidate on that group, and the student starts
+from the best mean over basic, ice, advanced and extra; ties go to the earlier candidate.
 """
 from __future__ import annotations
 

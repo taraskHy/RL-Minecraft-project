@@ -2,23 +2,10 @@
 
     python scripts/extra_preview.py [--per-level 200] [--assist-per-level 40] [--family 2|1]
 
-Courses, one set per level of configs/jump_levels_extra.json (head hitter,
-hard head hitter, ice run-up, shaped blocks, slime bounce, ladder climb):
-the basic levels 0-5 followed by that one level, so half of each course's
-jumps are of that kind and half from levels 0-5 (courses.generate's mix),
-10 jumps, held-out seed family 1 (test) or 2 (validation), the first
---per-level courses.
-The policy was never trained on these kinds. With the planner
-(parkour.neo_assist) on the first --assist-per-level courses of each level,
-once per --assist setting (default: jumps "advanced", every run-up jump
-planned from the bot's exact state; and jumps "all", every jump planned).
-Settings are compared on family 2 and reported on family 1.
-Writes results/extra/course_preview_family{F}.json. Simulator only.
-
-Each kind is saved when it is done (runs/extra_preview/family{F}/), so a
-stopped run continues where it was; ``--level NAME`` (repeatable) computes
-only those kinds, e.g. one process per kind, and the run that finds every
-kind done writes the result file.
+One course set per level of configs/jump_levels_extra.json (half that kind, half levels 0-5), seed family 2
+(validation) or 1 (test). The final policy plays them alone, and with the planner (parkour.neo_assist) once per
+--assist setting. Each kind is saved when done (runs/extra_preview/family{F}/), so a stopped run continues;
+``--level NAME`` computes only those kinds. Writes results/extra/course_preview_family{F}.json. Simulator only.
 """
 import argparse
 from dataclasses import asdict

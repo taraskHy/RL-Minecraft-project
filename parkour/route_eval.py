@@ -6,15 +6,9 @@
 ``--set validation``: families 2 (standard) and 5 (obstacles), 300 per level; ``--set test``: families 1
 and 4, 200 per level, for the final report only (one run per router version, never used to choose).
 
-Protocol (docs/MISSION_ROUTING.md section 8, as ``planner.evaluate_planned``): one episode per course,
-the final policy by argmax, the router by argmax (ties: the fixed candidate order), stall 200, 4,000
-ticks, settle 0, both fall rules (``local`` is the headline). Each set is written in the planner
-CLI's layout, ``<out>_standard.json`` and ``<out>_obstacles.json``: per fall rule ``given_route`` (the
-course list), ``planner_route`` (the greedy planner, ``planner.evaluate_planned``) and ``router_route``
-(with ``failure_modes`` from ``planner.failure_modes`` on the router's events), each with its outcome
-on every course in ``held_out_courses`` order. ``<out>_paired.json`` compares router and planner on
-the same courses: the difference, a 95% bootstrap interval over courses, and McNemar's exact test
-on the courses where exactly one of the two succeeds, per set and for both sets together.
+One episode per course (docs/MISSION_ROUTING.md section 8), both fall rules (``local`` is the headline). Writes
+``<out>_standard.json`` and ``<out>_obstacles.json`` (course list, greedy planner and router per course) and
+``<out>_paired.json`` (router minus planner, a 95% bootstrap interval, McNemar's exact test).
 """
 from __future__ import annotations
 

@@ -1,9 +1,8 @@
 """The route policy: scores the platforms in view (parkour.route_env tokens) and values the scene.
 
-A pointer network over a set: each token goes through a shared MLP, a small transformer encoder lets
-the tokens see each other (no positional encoding, so the result does not depend on token order),
-and a linear head gives one logit per token; tokens that are not selectable get -1e9. The critic has
-its own encoder and pools the tokens (masked mean and max) into one value.
+A pointer network over a set: a shared token MLP and a transformer encoder without positional encoding (so token
+order does not matter), then one logit per token (-1e9 when not selectable). The critic has its own encoder and
+pools the tokens (masked mean and max) into one value.
 """
 from __future__ import annotations
 
@@ -17,9 +16,7 @@ from .route_env import NEG, TOKEN_DIM
 
 
 class SetEncoder(nn.Module):
-    """Embeds each platform token with a shared MLP, then lets the tokens attend to each other
-    (a transformer encoder without positional encoding, so the output does not depend on token order).
-    """
+    """A shared token MLP, then a transformer encoder over the tokens (order-independent)."""
     def __init__(self, d: int, layers: int, heads: int):
         super().__init__()
         self.embed = nn.Sequential(nn.Linear(TOKEN_DIM, d), nn.ELU(), nn.Linear(d, d))
@@ -34,11 +31,7 @@ class SetEncoder(nn.Module):
 
 
 class RoutePolicy(nn.Module):
-    """The router's actor-critic: a pointer network that picks the next platform to jump to.
-
-    The actor scores every token and the critic values the whole scene (mean and max of its token
-    encodings). Actor and critic have separate encoders.
-    """
+    """The router's actor-critic: the actor scores every platform token, the critic values the scene."""
     def __init__(self, d: int = 128, layers: int = 2, heads: int = 4):
         super().__init__()
         self.config = {"d": d, "layers": layers, "heads": heads}

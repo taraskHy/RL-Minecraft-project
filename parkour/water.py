@@ -1,33 +1,15 @@
-"""Water pieces for courses (opt-in; HANDOFF.md section 3, 1 Nov): a pool between two platforms.
+"""Water pieces for courses (opt-in; HANDOFF.md section 3): a pool between two platforms.
 
-The simulator moves a player in water exactly as prismarine-physics does (``physics.World(water=...)``, checked
-against the real engine: ``tests/test_physics_parity.py`` ``test_water_cpu``). A piece is one jump of a course, from
-a takeoff platform over (or down into) a pool to the exit platform on the pool's far rim:
+The simulator moves a player in water as prismarine-physics does (``physics.World(water=...)``). A piece is one
+jump from a takeoff over or into a still pool in a stone basin, out over its far rim to the exit platform:
 
-    takeoff    gap    near wall | water ... water | exit (the far wall's top row, and one row beyond it)
-    -------           ----------+-----------------+------
-                                |      basin      |
+  drop    a pool breaking a drop (takeoff 3-8 rows above the water)
+  column  a narrow deep pool to sink into and swim up out of
+  swim    a long shallow channel to swim across
 
-The water fills a stone basin up to the rim row, so in the real game it has no air beside it or below it and does
-not flow: every cell is a still source. The player gets out over the far rim by the engine's own jump out of the
-water (blocked sideways with room above: 0.3 upward). Three kinds, by their numbers (``WaterSpec``):
-
-  drop    a pool breaking a drop: the takeoff 3-8 rows above the water, the pool 6-8 long and 2-3 deep
-  column  a column to swim up: a narrow pool (1 wide, 5 long) 4-6 deep that the player sinks into and swims up out
-          of (a shaft entered at its foot would need an opening there, which in the real game lets the water out)
-  swim    a gap to swim across: a long shallow channel (5-8 long, 2 deep), entered from the rim's height or 1 above
-
-Every pool is longer than a jump from the takeoff reaches (the final policy, which never saw water, clears none
-dry: ``tests/test_water.py``), so a piece is passed only through the water.
-
-``water_piece`` builds the cells of one piece after a takeoff platform; ``water_course`` makes a short course of
-ordinary jumps with water pieces in it. Courses keep the water in ``Course.water`` (x, y, z, level 0) and the basin
-in ``Course.extra``; in water the environment's fall and obstacle rules do not apply (``env.in_water``).
-
-The held-out water sets (``water_set``; HANDOFF.md section 3, 1 Nov 21:20): families 100 (validation) and 101
-(test), 288 courses of 8 jumps, 2 of them water pieces (``water_plan``); training courses with one piece on
-families 102-107 (``water_training_courses``). ``water_takeoffs`` finds a course's water jumps, ``water_cps`` and
-``water_blocks`` hand them to the water skill (``neo_assist --skill-blocks water``, ``neo_skill bank --water``).
+Every pool is longer than a jump, so a piece is passed only through the water. In water the environment's fall and
+obstacle rules do not apply. Held-out sets (``water_set``): families 100 (validation) and 101 (test); training
+courses on families 102-107 (``water_training_courses``).
 """
 from __future__ import annotations
 
@@ -70,10 +52,7 @@ def water_specs() -> list[WaterSpec]:
 
 
 def water_piece(prev: np.ndarray, heading: int, spec: WaterSpec) -> tuple[np.ndarray, list, list]:
-    """(exit platform, basin cells, water cells) of ``spec`` after takeoff ``prev`` (x0, x1, z0, z1, y) going
-    ``heading``. The water surface row is ``prev``'s row minus ``drop``; the exit is the far wall's top row and the
-    row's next cell beyond it (2 long), as wide as the pool; the basin's floor is under the water and its walls,
-    and the walls rise to the surface row on all four sides."""
+    """(exit platform, basin cells, water cells) of ``spec`` after takeoff ``prev`` going ``heading``."""
     hx, hz = C.HEADINGS[heading]
     x0, x1, z0, z1, y = (int(v) for v in prev)
     rim = y - spec.drop  # the water's top row (its surface at rim + 8/9) and the walls' top row

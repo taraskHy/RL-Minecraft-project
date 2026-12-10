@@ -1,41 +1,21 @@
 """Learned routing: a route policy picks the next platform, the frozen final policy jumps to it.
 
-The mission (docs/MISSION_ROUTING.md): without the course list, choose the platforms that fill the
-jumper's slots from what the bot can see, and beat the greedy planner (parkour/planner.py).
+Without the course list (docs/MISSION_ROUTING.md), choose the platforms for the jumper's slots from what the bot
+can see, and beat the greedy planner (parkour/planner.py).
 
-Perception is the planner's own, done on the GPU for every row at once. The generator's course
-platforms are exactly what ``planner.perceive`` finds once the head-hitter rule drops the beams
-(tests/test_route.py proves it on the validation courses), so each decision filters the course's
-platforms by the planner's 25 x 25 window around the player's block (10 rows below the feet to 4
-above), clips them to it, and applies the planner's jump limits (height change -3 to +1, air gap up
-to ``MAX_GAP[dy] + slack``, a clear flight path), its visited and passed marks and its goal rule.
+Perception is the planner's, on the GPU for every row: the course's platforms (exactly what ``planner.perceive``
+finds, tests/test_route.py) inside the planner's 25 x 25 window, under its jump limits, visited marks and goal rule.
 
-The route policy sees a set of tokens, one per platform in view, sorted by a geometric key (top
-height, then x0, then z0: the planner's scan order), never by the course's order:
+The policy sees one token per platform in view, in the planner's scan order: geometry in a goal-facing frame at the
+platform planned from (``frm``), the greedy planner's cost and rank, distance to the goal, role flags (selectable,
+planned from, stood on, visited, in the chain) and global numbers (goal distance, plan depth, counts, the player's
+state, ticks since the last landing and decision). The chosen platform fills slot 1; slots 2 and 3 are filled
+greedily (``fill="greedy"``) or by the policy's argmax (``fill="policy"``). ``ParkourEnv`` judges the episode on
+the true course.
 
-* geometry in a frame at the platform it plans from (``frm``), turned towards the goal: the centre,
-  the four top-face corners, size, height change and air gap;
-* the greedy planner's view of the platform: its cost, its rank among the selectable ones and
-  whether it is the greedy choice;
-* its distance to the goal, the goal flag, whether it reaches the window's edge, how many jumps lead
-  on from it (within the limits, path not checked);
-* role flags: selectable, the platform planned from, the one stood on, visited, already in the chain;
-* global numbers repeated on every token: distance and height to the goal, the plan depth (0 for
-  the decision, 1 and 2 for the slots after it), the number of selectable and visited platforms, the
-  player's position and velocity at the decision (in the goal frame of the platform stood on), ticks
-  since the last landing on a new platform and since the last decision.
-
-The policy scores the selectable tokens (a small transformer over the set, ``route_policy``); the
-chosen platform fills slot 1. Slots 2 and 3 are filled from it, either greedily (``fill="greedy"``,
-the planner's own rule) or by the route policy's argmax with the chosen platform as ``frm``
-(``fill="policy"``). The episode is judged by ``ParkourEnv`` on the true course, unchanged.
-
-``RouteConfig.blocked`` (opt-in) says what happens to a platform whose straight flight path from the
-platform planned from passes through blocks (``path_clear``): ``"drop"`` (the default, the planner's
-rule) leaves it out; ``"keep"`` makes it selectable like any other, with its head-hitter flag; with
-``"plan"`` it is also selectable, and a chosen one whose path is blocked by a block that is no part of
-a platform in view (``wall_blocked``: a wall, pillar or beam, as ``neo_dagger.neo_takeoffs`` counts
-them) is a neo: ``parkour.route_neo`` plans that jump with the neo planner instead of the jumper.
+``RouteConfig.blocked``: a platform whose straight path is blocked is left out (``"drop"``, the planner's rule),
+selectable (``"keep"``), or selectable and, when a wall is in the way, planned as a neo by ``parkour.route_neo``
+(``"plan"``).
 """
 from __future__ import annotations
 
@@ -75,9 +55,8 @@ class RouteConfig:
 
 
 def standable_platforms(solid: np.ndarray, slab_only: bool = True) -> list:
-    """Every platform of one course's block grid as planner.perceive would find it with an unlimited
-    window: rects (x0, x1, z0, z1, y) of the side-connected standable cells, in scan order, and
-    whether each fills its rect."""
+    """Every platform of one course's block grid as planner.perceive finds it with an unlimited window: rects
+    (x0, x1, z0, z1, y) in scan order, and whether each fills its rect."""
     gx, gy, gz = solid.shape
     pad = np.zeros((gx, gy + 3, gz), dtype=bool)
     pad[:, 1:gy + 1] = solid
@@ -218,9 +197,8 @@ def path_clear(world: physics.World, course: torch.Tensor, a: torch.Tensor, b: t
 
 def wall_blocked(world: physics.World, course: torch.Tensor, a: torch.Tensor, rects: torch.Tensor, inview: torch.Tensor,
                  check: torch.Tensor) -> torch.Tensor:
-    """For the pairs in ``check`` (M, K): whether a block that ``path_clear`` finds on the straight path from rect a
-    (M, 1, 5) to ``rects`` (M, K, 5) is no part of a platform in view (``rects`` where ``inview``, at its own height):
-    a wall, pillar or beam, the blocks ``neo_dagger.neo_takeoffs`` counts on the course list, not another platform."""
+    """For the pairs in ``check`` (M, K): whether a block on the straight path from rect a to ``rects`` is no part of
+    a platform in view (a wall, pillar or beam)."""
     out = torch.zeros_like(check)
     mi, ki = torch.nonzero(check, as_tuple=True)
     if mi.numel() == 0:
@@ -257,10 +235,8 @@ def wall_blocked(world: physics.World, course: torch.Tensor, a: torch.Tensor, re
 
 
 class Scene:
-    """The platforms in view of M deciding rows, in the planner's scan order. ``keep_blocked``
-    (``RouteConfig.blocked`` "keep" or "plan"): a platform whose straight path is blocked stays
-    selectable; ``options`` flags it in ``self.blocked``, and in ``self.walled`` if a block in the way
-    is no part of a platform in view (``wall_blocked``: a neo)."""
+    """The platforms in view of M deciding rows, in the planner's scan order. With ``keep_blocked`` a blocked
+    platform stays selectable, flagged in ``self.blocked`` (and ``self.walled`` when a wall is in the way)."""
 
     def __init__(self, pool: CoursePool, tables: RouteTables, course: torch.Tensor, pos: torch.Tensor,
                  cell: torch.Tensor, cfg: PlannerConfig, keep_blocked: bool = False):
@@ -469,10 +445,8 @@ def next_on_course(cidx: torch.Tensor, ok: torch.Tensor, after: torch.Tensor) ->
 class RouteRunner:
     """Route state of every row of a ParkourEnv, decisions on the GPU, and the jumper's observation.
 
-    The same rules as planner.GreedyPlanner: a decision at the start of an episode and whenever a row
-    stands (on the ground, feet on a whole block height) on a platform other than the one it last
-    planned from; landing on a planned platform beyond the next marks the ones before it as passed.
-    ``choose(feats, ok, inview)`` returns (token to take (M,), extra outputs); None: the greedy rule.
+    As planner.GreedyPlanner: a decision at the start and whenever a row stands on a platform other than the one
+    it planned from. ``choose(feats, ok, inview)`` returns (token to take (M,), extras); None: the greedy rule.
     """
 
     def __init__(self, env: ParkourEnv, tables: RouteTables, pcfg: PlannerConfig, rcfg: RouteConfig):

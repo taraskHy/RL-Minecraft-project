@@ -1,11 +1,8 @@
 """Actor-critic network with a factored categorical policy.
 
-The actor outputs one categorical distribution per action component (move,
-strafe, jump, sprint, yaw step); the action is sampled component-wise. The
-critic is a separate MLP. Observations are standardised with running
-statistics that are frozen in evaluation and exported with the weights, so
-the JavaScript runner (bridge/policy.js) reproduces the exact same forward
-pass.
+The actor outputs one categorical distribution per action component (move, strafe, jump, sprint, yaw step); the
+critic is a separate MLP. The observation normaliser is exported with the weights, so bridge/policy.js reproduces
+the exact forward pass.
 """
 from __future__ import annotations
 
@@ -19,19 +16,14 @@ from .env import ACTION_DIMS, OBS_DIM, OBS_DIM_EXT, OBS_LAYOUT, OBS_LAYOUT_EXT
 
 
 class RunningNorm(nn.Module):
-    """Running mean and variance of the observations, used to normalise the network's input.
-
-    The statistics are kept in float64 and updated with Chan's parallel algorithm from whole batches. The
-    normalised observation is clipped to [-clip, clip] and multiplied by a column mask, so that observation
-    parts hidden from the policy (``hidden_parts``) are always zero.
-    """
+    """Running float64 mean and variance of the observations (Chan's parallel update). The normalised input is
+    clipped to [-clip, clip] and masked, so hidden observation parts are always zero."""
     def __init__(self, dim: int, clip: float = 5.0, eps: float = 1e-4):
         super().__init__()
         self.register_buffer("mean", torch.zeros(dim, dtype=torch.float64))
         self.register_buffer("var", torch.ones(dim, dtype=torch.float64))
         self.register_buffer("count", torch.tensor(eps, dtype=torch.float64))
-        # Observation columns the policy may use (1) or must not see (0); not saved
-        # in checkpoints, rebuilt from the run's config.
+        # Columns the policy may see (1) or not (0); rebuilt from the run's config, not saved.
         self.register_buffer("mask", torch.ones(dim), persistent=False)
         self.clip = clip
 
@@ -54,11 +46,7 @@ class RunningNorm(nn.Module):
 
 
 def mlp(sizes, act=nn.ELU, out_gain=1.0):
-    """A fully connected network with ELU activations between the layers of ``sizes``.
-
-    Weights are orthogonally initialised (gain sqrt(2) in the hidden layers, ``out_gain`` in the last one)
-    and biases start at zero, the usual PPO initialisation.
-    """
+    """An ELU MLP with layer ``sizes``, orthogonally initialised (gain sqrt(2), ``out_gain`` for the last layer)."""
     layers = []
     for i in range(len(sizes) - 1):
         lin = nn.Linear(sizes[i], sizes[i + 1])
@@ -72,13 +60,8 @@ def mlp(sizes, act=nn.ELU, out_gain=1.0):
 
 
 class ActorCritic(nn.Module):
-    """The PPO actor-critic: observation normaliser, policy network and value network.
-
-    The actor outputs one categorical distribution per action component (``ACTION_DIMS``: move, strafe,
-    jump, sprint, yaw step); the components are sampled independently and their log-probabilities add up.
-    The critic is a separate MLP of the same size that predicts the state value. ``export`` writes the
-    weights to the JSON format the Mineflayer bot loads (bridge/policy.js).
-    """
+    """The PPO actor-critic: observation normaliser, policy network (one categorical per ``ACTION_DIMS``
+    component, sampled independently) and value network."""
     def __init__(self, obs_dim: int = OBS_DIM, hidden=(512, 256, 128), action_dims=ACTION_DIMS,
                  hidden_parts: tuple = ()):
         super().__init__()
@@ -105,11 +88,8 @@ class ActorCritic(nn.Module):
         return self.critic(obs_n).squeeze(-1)
 
     def act(self, obs: torch.Tensor, deterministic: bool = False):
-        """Choose actions for raw observations ``obs``.
-
-        Returns (actions (B, 5), summed log-probability (B,), value (B,)). With ``deterministic`` every
-        component takes its most likely value (used for every evaluation); otherwise it is sampled.
-        """
+        """(actions (B, 5), log-probability (B,), value (B,)) for raw observations; ``deterministic`` takes each
+        component's most likely value (every evaluation does)."""
         obs_n = self.norm(obs)
         logits = self.logits(obs_n)
         acts, logp = [], 0.0

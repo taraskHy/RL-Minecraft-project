@@ -1,45 +1,16 @@
-"""Course builder: a course built by hand in the game becomes a course the bots play (HANDOFF.md section 3, 1 Nov).
+"""Course builder: a course built by hand in the game becomes a course the bots play (HANDOFF.md section 3).
 
     python -m parkour.builder --viewer YourMinecraftName     the local server, the builder bot, the networks
     python -m parkour.builder --serve                        the converter alone (JSON lines; the bot starts it)
 
-Ethan joins the local server (``parkour.server``, 127.0.0.1:25570, Minecraft Java 1.21.4) and types ``!build``:
-the bot gives him creative mode and a kit of only the blocks the simulator models (``KIT``). He builds a course,
-stands on its first block and types ``!start``, on its last and types ``!goal``, then ``!run``. Without chat (turned
-off in the game or by the account) the panel's buttons beside the spawn give the same commands
-(``bridge/builder_panel.js``), and marker blocks mark the course (``MARKERS``: a gold block the start, a diamond
-block the goal, emerald blocks platforms the route must pass; stone to the simulator). The builder bot
-(``bridge/builder_bot.js``) scans every block around the build with ``bot.blockAt`` and sends them here;
-``scan_to_course`` refuses blocks the simulator does not model, naming each one and where it is, and otherwise
-returns the course: platforms in route order, obstacle cells, ice, slime, shaped platforms and ladders, in course
-grid coordinates, with the world position of grid cell (0, 0, 0). The bot plays it with the final policy and the
-neo skill on each neo's block (``neo_assist.skill_cps``), with the learned router choosing the platforms (no course
-list; only courses without shaped blocks, which the route planner does not see) or with the course list, and says
-in chat how it went while Ethan spectates.
+On the local server a player types ``!build`` (creative mode and a kit of the blocks the simulator models), builds a
+course, marks it with ``!start``, ``!goal`` and ``!run`` (or the panel's buttons and marker blocks). The builder bot
+(bridge/builder_bot.js) scans the build and sends it here; ``scan_to_course`` refuses blocks the simulator does not
+model, or returns the course. The bot then plays it (final policy, neo skill, and the router or the course list).
 
-What a build may hold, as in the generated courses:
-
-- Platforms: rectangles one block thick with two blocks of air above them, of stone, ice, slime or one shaped
-  block (``configs/block_shapes.json``: slabs, stairs, trapdoors, carpets, fence and wall posts, iron bars, end
-  rods, ...), at least one block of air apart. A shaped block may stand on another block; a full block on another
-  full block is a wall, unless a ladder beside it makes it a ladder climb's target.
-- Obstacles (walls, neo walls, head-hitter roofs): stone cells that are not platforms, and platforms that are
-  not on the route from the start to the goal.
-- Ladders, on the face of a stone wall.
-
-The build: the blocks linked to the start's block, each within ``REACH`` (12 blocks across, as far as the bot sees
-around it, and 24 up or down) of another; anything farther is no part of it and is left out, so the bot scans a box
-wide enough for any build, and a
-build that reaches the box's faces is too large. Command blocks count as stone, buttons and signs as air (they have
-no collision), so the spawn pad and the builder's panel beside it are walls of a build near them, as the bot sees
-them.
-
-The route: the start's platform, then the longest chain of platforms (each a jump, ``_reach``, from the last) that
-ends on the goal's; ties go to the chain that turns least, then to the shorter jumps. At most 16 platforms
-(``courses.MAX_PLATFORMS``) and 256 obstacle cells (``env.MAX_EXTRA``), inside the 64 x 32 x 64 grid with two
-blocks to spare on every side but below, where the lowest platform is on row 3 (``FLOOR``, as in a generated
-course) and the lowest block on row 1 or higher. The learned router plays only routes of jumps it offers
-(``router_why``).
+A build holds platforms (one block thick, two air above, at least one air apart; stone, ice, slime or a shaped
+block), obstacles (stone cells that are not route platforms) and ladders on stone walls. The route is the longest
+chain of jumps from the start's platform to the goal's, at most 16 platforms and 256 obstacle cells.
 """
 from __future__ import annotations
 
@@ -205,11 +176,8 @@ def _lift_markers(blocks: list, marks: list, lifted: list) -> tuple[list, list]:
 
 def scan_to_course(blocks: list, start, goal, name: str = "build", via=(), box=None, ordered: bool = True,
                    lifted: list | None = None) -> tuple[C.Course, tuple[int, int, int], list[str]]:
-    """The course of a scanned build (``blocks``: [x, y, z, name, props, boxes] in world coordinates; ``start``,
-    ``goal`` and the optional ``via``: blocks the player stood on, or marker blocks; ``box``: the box the bot
-    scanned, if it says), its origin (the world position of grid cell 0, 0, 0) and warnings. The route passes the
-    via platforms in the given order (!via), or in any order if not ``ordered`` (emerald markers). Marker blocks set
-    on top of a platform go to ``lifted`` (``_lift_markers``). Raises ``BuildError``."""
+    """(course, origin of grid cell 0, warnings) of a scanned build (``blocks``: [x, y, z, name, props, boxes]); the
+    route passes the ``via`` platforms (in order if ``ordered``). Raises ``BuildError``."""
     warnings: list = []
     lifted = [] if lifted is None else lifted
     blocks, (start, goal, *via) = _lift_markers(blocks, [start, goal, *via], lifted)

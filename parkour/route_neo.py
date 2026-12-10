@@ -3,42 +3,15 @@
     python -m parkour.route_neo --set single --family 40 --assist '{"restarts": 3}' --name NAME --tag "..."
     python -m parkour.route_neo --set standard --family 2 --assist '{"restarts": 3}' --name NAME --tag "..."
 
-Without the course list (``parkour.route_env``), the planner's straight-path rule (``PlannerConfig.clear_path``)
-drops a neo's landing: the line from the takeoff to it passes through the neo's wall. With
-``RouteConfig(blocked="plan")`` every platform whose straight path is blocked stays selectable, with its head-hitter
-flag, and when the router chooses one whose path is blocked by a block that is no part of a platform in view
-(``route_env.wall_blocked``: a wall, pillar or beam, the blocks ``neo_dagger.neo_takeoffs`` counts on the course
-list), the jump to it is a neo: the neo planner (``neo_assist.plan_once``) searches it from the bot's exact state
-with the chosen platform as the target, and the actions found replace the jumper's until they have landed. A path
-blocked only by other platforms (a jump past or over another platform) is the jumper's, as with "keep". With no
-landing the jumper keeps control; as in ``neo_assist.evaluate_assisted``, with ``brake`` the bot first stops on the
-takeoff, and with ``retries`` the search runs again while it stands there.
+With ``RouteConfig(blocked="plan")`` a platform whose straight path is blocked stays selectable. When the router
+chooses one blocked by a wall (``route_env.wall_blocked``), the neo planner (``neo_assist.plan_once``) searches the
+jump from the bot's exact state and its actions replace the jumper's until they land; ``brake`` and ``retries`` work
+as in ``neo_assist``. ``plan_on`` also plans the decisions made on a plan's landing, ``plan_ahead`` those whose
+later slots cross a wall. The bots do the same (``parkour.live --router R --assist JSON``).
 
-The trigger is the router's own: a decision (the bot stands on a new platform, ``RouteRunner``) whose first
-choice is blocked by a wall. The course list only names the two platforms for the search: the platform stood on is the
-request's ``cp``, the chosen one its ``target`` (perception equals the course's platforms, tests/test_route.py),
-so the search lands on the chosen platform, its fall line is the lower top of the two (``floor``) and its seeds
-are those of a course-list request from that platform. A choice that is no course platform (an obstacle's top:
-standing on it ends the episode) is not planned. Per platform planned from: one takeoff search, then up to
-``retries`` retries every ``retry_every`` ticks while the bot stands on it (at once after a brake), each only if
-its plan can end before the stall limit. ``prior`` and ``approach`` need the course list and are refused;
-``jumps`` stays "neo" (the blocked-path rule decides which jumps are planned). With ``plan_on`` (opt-in) a
-decision made on a plan's landing is planned too, whatever it chose, and so on while plans land: the jumper
-then never starts from a plan's landing state (the course-list planner's ``jumps`` "all" plans every jump). With
-``plan_ahead`` (opt-in) a decision whose route crosses a wall in a later slot (the router's three slots, ``LOOK``:
-``RouteRunner.decide``'s ``walled_chain``) is planned too, so the jumps that lead to a neo are the planner's as well;
-on a course with no wall it plans nothing.
-
-The bots do the same (``parkour.live --router R --assist JSON``: bridge/router.js, ``RouteAssist`` in
-bridge/assist.js, the planner service); tests/test_route_neo.py checks the offline bot against this module.
-
-Runs append one JSON row to ``results/neo_routing/validation.jsonl`` (families 40 single-neo, 2 standard,
-5 obstacles) or ``test.jsonl`` (41, 1, 4) with ``neo_assist.summarize``'s counts; the details (every course,
-search and router decision) go to ``results/neo_routing/details/NAME.json.gz``. Searches run on ``--search-device``
-(the CPU by default, like the course-list planner's runs and the bots' planner service on this PC), the rest
-on ``--device``. ``--parts N --jobs J`` splits a run into N contiguous parts, J processes at once, each with one
-thread and its courses' own seeds (``course_offset``), as ``neo_assist --parts`` does; the parts are kept in
-``runs/neo_routing_parts/NAME`` and merged into the one row (a rerun skips the finished parts).
+Runs append one row to ``results/neo_routing/validation.jsonl`` (families 40, 2, 5) or ``test.jsonl`` (41, 1, 4);
+details go to ``results/neo_routing/details/NAME.json.gz``. ``--parts N --jobs J`` splits a run into parts
+(kept in ``runs/neo_routing_parts/NAME``).
 """
 from __future__ import annotations
 
@@ -102,20 +75,11 @@ def evaluate_routed_neo(jumper, pool: CoursePool, tables: RouteTables, choose=No
                         acfg: AssistConfig | None = None, stall_ticks: int = 200, max_ticks: int = 4000,
                         fall_rule: str = "local", record: bool = False, settle: int = 0,
                         search_pool: CoursePool | None = None, course_offset: int = 0, log=None, skill=None) -> dict:
-    """First episode on every course, the jumper's slots filled by the router (``route_env.evaluate_routed``), and
-    with ``rcfg.blocked == "plan"`` (and ``acfg.enabled``) every first choice blocked by a wall planned by the neo
-    planner.
+    """The first episode on every course, slots filled by the router, and with ``rcfg.blocked == "plan"`` every
+    choice blocked by a wall planned by the neo planner. Returns ``neo_assist.evaluate_assisted``'s fields.
 
-    ``search_pool``: the same courses on the searches' device (default ``pool``). ``course_offset``: the index of the
-    pool's first course in the whole set (search seeds and event numbers, for a run in parts). Returns
-    ``neo_assist.evaluate_assisted``'s fields (``per_course`` with ``neo_done``, ``events``: one per search,
-    ``plans``, ``search_seconds``), and with ``record`` the router's decisions as ``evaluate_routed`` records them.
-
-    ``skill``: the neo skill (``parkour.neo_skill``) instead of the planner (the assist off, blocked choices kept):
-    a decision whose route's next jump crosses a wall hands the next two jumps to it, one whose second jump does
-    (the router's second slot) the next three, so it plays from the platform before a neo's takeoff until the bot
-    stands on the platform after the neo's target, as ``neo_assist.skill_cps`` does with the course list; each
-    decision counts one down, and a later walled jump extends the count."""
+    ``search_pool``: the courses on the searches' device. ``course_offset``: the pool's first course in the whole
+    set. ``skill``: the neo skill plays the jumps around a walled choice instead of the planner."""
     pcfg = pcfg or PlannerConfig()
     rcfg = rcfg or RouteConfig(blocked="plan")
     acfg = acfg or AssistConfig()

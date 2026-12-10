@@ -1,30 +1,13 @@
 """Which jumps are possible, and how forgiving each one is.
 
-For every candidate jump spec we build a two-platform course with a 1x1
-takeoff block and run a family of simple scripted strategies in the batched
-simulator: start at the back edge or the centre of the block, face an aim
-point on the target, hold forward and sprint, and tap jump at tick j. The
-strategies also vary sprinting and when forward is released after the jump.
-The fraction of strategies that land on the target ("forgiveness") orders specs by
-difficulty; a spec no strategy lands is treated as infeasible from a standing
-start and is never generated. Chained jumps can carry momentum, so this is a
-conservative test: a spec that passes is possible without any run-up.
+Each candidate jump spec gets a two-platform course with a 1x1 takeoff, and a family of scripted strategies
+(start position, aim point, sprint, jump tick, when forward is released) runs in the batched simulator. The
+fraction that lands ("forgiveness") orders specs by difficulty; a spec no strategy lands is never generated.
 
-Run: python -m parkour.feasibility  (writes configs/jump_feasibility.json and
-configs/jump_levels.json)
-     python -m parkour.feasibility --beam  (writes configs/jump_beam.json: the
-     same study with a head-hitter beam across the gap, 3 blocks above the
-     takeoff surface; a jump type may carry a beam in obstacle courses only if
-     its forgiveness with the beam stays within its own level)
-     python -m parkour.feasibility --advanced  (writes
-     configs/jump_feasibility_advanced.json and configs/jump_levels_advanced.json:
-     neo, double and triple neo jumps with a curved strategy family, momentum
-     jumps from a runway, and sideways offsets of 3)
-     python -m parkour.feasibility --extra  (writes configs/jump_feasibility_extra.json
-     and configs/jump_levels_extra.json: head hitters, runways under a 2-high
-     roof, and ice runways, with a run-up strategy family, and jumps onto
-     shaped blocks (slabs, soul sand, posts, ...); opt-in levels that
-     load_levels(extra=True) appends)
+    python -m parkour.feasibility             configs/jump_feasibility.json, configs/jump_levels.json
+    python -m parkour.feasibility --beam      configs/jump_beam.json (which specs may carry a head-hitter beam)
+    python -m parkour.feasibility --advanced  neo and momentum levels (configs/jump_*_advanced.json)
+    python -m parkour.feasibility --extra     head hitters, ice run-ups, shaped blocks (configs/jump_*_extra.json)
 """
 from __future__ import annotations
 
@@ -60,9 +43,7 @@ LEVEL_EDGES = (0.30, 0.15, 0.08, 0.04, 0.015, 0.0)  # forgiveness lower bounds f
 
 
 def candidate_specs():
-    """Every basic jump spec to study: all gaps, height changes, sideways offsets and target sizes,
-    except combinations that are not a jump (touching platforms at one height).
-    """
+    """Every basic jump spec to study (all gaps, height changes, offsets and sizes that make a jump)."""
     for gap, dy, lat, size in itertools.product(GAPS, DYS, LATERALS, SIZES):
         if gap == 0 and dy == 0:
             continue  # adjacent platforms at one height merge into one
@@ -464,11 +445,8 @@ NEW_POST_SHAPES = ("iron_bars",)  # (opt-in, posts_study) narrow posts no level 
 
 
 def posts_study(device):
-    """The iron-bars posts (opt-in, HANDOFF.md section 3, 1 Nov): the post candidates of ``shape_specs`` for
-    ``NEW_POST_SHAPES`` and their fixed exit, studied as the shaped blocks are; members by the shaped-block level's
-    rule (some landing, exit forgiveness at least 0.05), lateral offsets mirrored. Writes
-    configs/jump_feasibility_posts.json and configs/jump_levels_posts.json (``parkour.slime.post_kinds``); the
-    other levels and files are not touched."""
+    """The iron-bars posts (opt-in), studied as the shaped blocks are; writes configs/jump_feasibility_posts.json
+    and configs/jump_levels_posts.json."""
     t0 = time.time()
     specs = [JumpSpec(g, dy, lat, (1, 1), block=b) for b in NEW_POST_SHAPES for g in (1, 2, 3)
              for dy in ((-2, -1, 0) if shape_geometry(b)[0] > 1 else (-1, 0)) for lat in (0, 1)]

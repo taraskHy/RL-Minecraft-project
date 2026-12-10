@@ -2,24 +2,10 @@
 
     python -m parkour.neo_demos [--out runs/neo_demos.json] [--per-run 400] [--seeds 3]
 
-The policy almost never discovers a neo by itself: only a tiny fraction of
-action sequences land one (parkour.cem). Here the cross-entropy method
-searches directly in the policy's discrete action space (move, strafe, jump,
-sprint and one of the 7 yaw steps per tick, applied exactly as
-ParkourEnv.step does) and keeps every distinct sequence that lands, from a
-standing start anywhere on the 1x1 takeoff block.
-
-A sequence counts only if its start does not overlap a block (physics.inside_solid),
-the player never stands on top of the wall (env.on_obstacle) and never drops
-more than a block below the lower of the two platforms (the fall rule). Every
-kept sequence is replayed in ParkourEnv on the same jump followed by an easy
-platform (as in parkour.jumpeval), and only those the environment scores as
-reaching the target are written out.
-
-Layouts: the 16 single-neo layouts the continuous search landed
-(configs/jump_cem.json), on both sides of the wall, each with several seeds
-and start angles, so the demonstrations cover many start states. (The
-observation is relative to the player, so one heading is enough.)
+A cross-entropy search over the policy's discrete actions keeps every distinct sequence that lands a neo from a
+standing start on its 1x1 takeoff, never standing on the wall or falling; each is replayed in ParkourEnv and kept
+only if it reaches the target there. Layouts: the 16 single-neo layouts of configs/jump_cem.json, with several seeds
+and start angles.
 """
 from __future__ import annotations
 

@@ -3,21 +3,13 @@
     python -m parkour.live --checkpoint runs/NAME/checkpoints/best.pt --out runs/live-NAME
                            [--per-level 5] [--offline] [--viewer YourMinecraftName] [--skill CKPT]
 
-Live mode starts the local void-world server (parkour.server), and the
-Mineflayer bot (bridge/parkour_bot.js) plays every course in real Minecraft.
-Offline mode runs the same JavaScript episode loop on prismarine-physics
-without a server (bridge/offline_bot.js). With --skill (the neo-skill mode,
-parkour.neo_skill) a second network plays each neo's block in both bots and in
-the simulator re-run: with the course list at the course's skill_cps
-(neo_assist.skill_cps), or with --router and --router-blocked keep where the
-router's decisions hand it over (route_neo.evaluate_routed_neo with skill).
+Live mode starts the local server (parkour.server) and the Mineflayer bot (bridge/parkour_bot.js) plays every
+course in real Minecraft; offline mode runs the same bot loop on prismarine-physics (bridge/offline_bot.js). With
+--skill a second network plays each neo's block (parkour.neo_skill).
 
-Afterwards, every episode is checked two ways:
-* replay: the recorded actions are re-simulated in the Python simulator from
-  the recorded start state, and the positions are compared tick by tick;
-* policy: the same network plays the same course in the simulator, and the
-  outcomes are compared.
-Results: OUT/episodes.jsonl (every tick), OUT/summary.json, OUT/summary.md.
+Every episode is then checked twice: its recorded actions are replayed in the simulator (positions compared tick
+by tick), and the same network plays the course in the simulator (outcomes compared).
+Results: OUT/episodes.jsonl, OUT/summary.json, OUT/summary.md.
 """
 from __future__ import annotations
 
@@ -86,9 +78,7 @@ def replay(courses: list[C.Course], episodes: list[dict]) -> list[dict]:
 
 
 def main(argv=None):
-    """Command line: play held-out courses with the bot (offline or in real Minecraft) and compare with the
-    simulator.
-    """
+    """Play held-out courses with the bot (offline or live) and compare with the simulator."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--checkpoint", required=True)
     ap.add_argument("--out", required=True)

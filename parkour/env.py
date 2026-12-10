@@ -49,18 +49,15 @@ STAND_EPS = 1e-6
 OBS_LAYOUT = (("proprio", 6), ("action", 5), ("platforms", PLATFORM_SLOTS * 11),
               ("scan", len(SCAN_FORWARD) * len(SCAN_LATERAL) * 2), ("goal", 3), ("progress", 1))
 OBS_DIM = sum(n for _, n in OBS_LAYOUT)
-# Extended observation (EnvConfig.extended_obs), for policies that find the route themselves:
-# a coarse, wide block scan (one sample per block, so no 1x1 platform falls between samples)
-# and the bot's memory of its last landing spots. Appended after the standard observation.
+# Extended observation (EnvConfig.extended_obs, for policies that find the route themselves): a wide scan with one
+# sample per block and the last landing spots, appended after the standard observation.
 SCAN_FAR_FORWARD = tuple(float(i) for i in range(-4, 11))
 SCAN_FAR_LATERAL = tuple(float(i) for i in range(-6, 7))
 MEMORY_SLOTS = 3
 OBS_LAYOUT_EXT = OBS_LAYOUT + (("farscan", len(SCAN_FAR_FORWARD) * len(SCAN_FAR_LATERAL) * 2), ("memory", MEMORY_SLOTS * 4))
 OBS_DIM_EXT = sum(n for _, n in OBS_LAYOUT_EXT)
-# Water observation (EnvConfig.water_obs; parkour.water): whether the player is in water and how far the surface
-# is above the feet, then the water surface's height at each point of the standard block scan (as its floor
-# heights, NO_FLOOR where there is no water). Appended after the standard observation, so a policy of
-# OBS_DIM inputs reads its own prefix (the final policy beside a water skill).
+# Water observation (EnvConfig.water_obs): in water, the surface above the feet, and the surface height at each scan
+# point. Appended after the standard observation, so an OBS_DIM policy reads its own prefix.
 OBS_LAYOUT_WATER = OBS_LAYOUT + (("water_self", 2), ("water_scan", len(SCAN_FORWARD) * len(SCAN_LATERAL)))
 OBS_DIM_WATER = sum(n for _, n in OBS_LAYOUT_WATER)
 
@@ -73,9 +70,8 @@ class RewardConfig:
     goal: float = 10.0
     fall: float = 5.0
     time: float = 0.01
-    # Penalty for stalling (no new platform for stall_ticks). When set, a stall ends the
-    # episode as a failure instead of a bootstrapped time limit, so refusing a hard jump
-    # is no better than trying it and falling. 0 keeps the original behaviour.
+    # Penalty for a stall (no new platform for stall_ticks); when set, a stall ends the episode as a failure
+    # instead of a time limit. 0: off.
     stall: float = 0.0
 
 
@@ -86,9 +82,8 @@ class EnvConfig:
     stall_ticks: int = 200  # truncate after this long without reaching a new platform
     max_ticks: int = 3000
     reward: RewardConfig = field(default_factory=RewardConfig)
-    # "local": a fall is being more than FALL_MARGIN below platforms cp-1..cp+2 (training and all
-    # results). "remaining": below every platform from cp-1 to the goal, so dropping onto a later,
-    # lower platform (a shortcut a route planner may take) is not a fall. Evaluation only.
+    # "local": a fall is being FALL_MARGIN below platforms cp-1..cp+2 (training and all results). "remaining":
+    # below every platform from cp-1 to the goal, so a planner's drop onto a later platform is no fall.
     fall_rule: str = "local"
     extended_obs: bool = False  # add OBS_LAYOUT_EXT's far scan and landing memory
     water_obs: bool = False  # add OBS_LAYOUT_WATER's water features (not with extended_obs)
@@ -256,11 +251,8 @@ _GRID_WRITERS = {"slip": _write_ice, "slime": _write_slime, "climb": _write_clim
 
 
 def action_to_controls(action: torch.Tensor) -> torch.Tensor:
-    """Map the agent's discrete action (B, 5) to Mineflayer's six control states.
-
-    Returns a bool tensor (B, 6): forward, back, left, right, jump, sprint. ``move`` is 0 back, 1 none,
-    2 forward; ``strafe`` 0 left, 1 none, 2 right; the fifth component (yaw step) is applied separately.
-    """
+    """The action (B, 5) as Mineflayer's controls (B, 6): forward, back, left, right, jump, sprint (the yaw step
+    is applied separately)."""
     move, strafe, jump, sprint, _ = action.unbind(-1)
     return torch.stack((move == 2, move == 0, strafe == 0, strafe == 2, jump == 1, sprint == 1), -1)
 
@@ -384,10 +376,9 @@ class Observer:
         return torch.cat(parts, -1).to(torch.float32)
 
     def water_features(self, pool: CoursePool, course: torch.Tensor, s: physics.PlayerState) -> torch.Tensor:
-        """(N, 2 + scan points): in water (0/1) and the water surface above the feet (/ 2; 0 when dry), then
-        the water surface's height relative to the feet at each scan point (/ 3; NO_FLOOR / 3 where the scan's
-        floor levels hold no water). A surface: the highest water cell's row + 1 - its liquid height (level + 1) / 9,
-        as prismarine-physics measures it."""
+        """(N, 2 + scan points): in water, the surface above the feet (/ 2), and the surface height at each scan
+        point (/ 3; NO_FLOOR / 3 without water). A surface is the top water cell's row + 1 - (level + 1) / 9, as
+        prismarine-physics measures it."""
         n = course.shape[0]
         pos = s.pos
         npts = self.scan_a.shape[0]
@@ -447,10 +438,8 @@ class Observer:
 
     def slots(self, s: physics.PlayerState, p: torch.Tensor, valid: torch.Tensor, is_goal: torch.Tensor,
               geometry=None) -> torch.Tensor:
-        """(N, S * 11) slot features of platforms ``p`` (N, S, 5); also used by the route planner.
-
-        ``geometry`` (footprints (N, S, 4), tops (N, S)) replaces the whole-block faces of ``p``
-        (shaped platforms)."""
+        """(N, S * 11) slot features of platforms ``p`` (N, S, 5); ``geometry`` (footprints, tops) overrides the
+        whole-block faces for shaped platforms. Also used by the route planner."""
         n = p.shape[0]
         pos = s.pos
         fx, fz, rx, rz = facing(s.yaw)
@@ -506,9 +495,7 @@ class LevelSampler:
         return (sum(k for _, k in r) / n, n) if n else (None, 0)
 
     def update(self, episodes: np.ndarray, successes: np.ndarray) -> None:
-        """Add one training iteration's episode and success counts per level; advance the frontier when
-        the edge level's recent success rate reaches ``advance_at``.
-        """
+        """Add one iteration's episode and success counts per level; maybe advance the frontier."""
         for level in range(self.n_levels):
             if episodes[level] > 0:
                 r = self.recent[level]
@@ -568,8 +555,7 @@ class ParkourEnv:
         self.last_action = self.no_action.repeat(self.n, 1)
         self.dist = torch.zeros(self.n, dtype=torch.float64, device=self.device)
         self.ep_return = torch.zeros(self.n, dtype=torch.float64, device=self.device)
-        # Landing memory (extended observation): the last MEMORY_SLOTS spots the player landed on,
-        # newest first; a landing counts when it is at least 1 block from the newest one.
+        # Landing memory (extended observation): the last landing spots, newest first, each 1+ block apart.
         self.mem = torch.zeros(self.n, MEMORY_SLOTS, 3, dtype=torch.float64, device=self.device)
         self.mem_valid = torch.zeros(self.n, MEMORY_SLOTS, dtype=torch.bool, device=self.device)
         self.n_levels = max(int(pool.level.max().item()) + 1, sampler.n_levels if sampler else 1)
@@ -688,15 +674,11 @@ class ParkourEnv:
         return new_cp >= last, None
 
     def step(self, action: torch.Tensor):
-        """Advance every environment by one game tick (50 ms) with ``action`` (N, 5).
+        """Advance every environment one game tick (50 ms) with ``action`` (N, 5); finished ones restart.
 
-        Applies the yaw step, runs the physics, updates the reached platform, and computes the reward,
-        falls, stalls and goal. Finished environments are reset at once on new courses.
-
-        Returns ``(obs, reward, terminal, truncated, final_obs, info)``: ``terminal`` marks real episode ends
-        (goal, fall, or a stall when ``RewardConfig.stall`` is set), ``truncated`` time limits whose value the
-        learner bootstraps from ``final_obs`` (the observation before the reset), and ``info`` holds per-episode
-        statistics (done, success, fell, episode length and return, level, progress fraction, course index).
+        Returns ``(obs, reward, terminal, truncated, final_obs, info)``: ``terminal`` is a real end (goal, fall,
+        or a penalised stall), ``truncated`` a time limit bootstrapped from ``final_obs``, and ``info`` holds the
+        per-episode statistics.
         """
         cfg = self.cfg.reward
         prev_ground = self.state.on_ground

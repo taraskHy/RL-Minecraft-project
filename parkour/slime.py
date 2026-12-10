@@ -1,20 +1,10 @@
-"""Slime-heavy and post-heavy course sets (opt-in; HANDOFF.md section 3, 1 Nov).
+"""Slime-heavy and post-heavy course sets (opt-in; HANDOFF.md section 3).
 
-The final policy lands 39.9% of the 41 single slime-bounce kinds and never 22 of them (``parkour.jumpeval --extra``,
-``results/extra/jump_eval_final_policy.json``): an exit one block above the pad it makes, two or three it does
-not. Its observation does not tell a slime pad from stone. These sets put many slime bounces, or many narrow
-posts (fence and wall posts, iron bars, end rods) mixed with slime, in one course:
+  slime  ``slime_courses``: 8 jump specs, 4 of them slime bounces; families 55 (validation) and 56 (test).
+  posts  ``posts_courses``: 8 jump specs, 4 narrow posts (``post_kinds``) and 2 slime bounces; families 57, 58.
 
-  slime  ``slime_courses``: 8 jump specs, 4 of them slime bounces (a pad and its exit: two jumps each), so 12
-         jumps and 13 platforms; course i's bounces are the kinds (4i + j) mod 41, at the spec positions
-         ``SLIME_PATTERNS[i mod 8]``; the other jumps of levels 0-5. Families 55 (validation) and 56 (test).
-  posts  ``posts_courses``: 8 jump specs, 4 of them a narrow post (a post and its exit: two jumps each; the
-         post kinds of the shaped-block level and the iron-bars kinds, ``post_kinds``) and 2 slime bounces, so
-         14 jumps and 15 platforms; families 57 (validation) and 58 (test).
-
-Each set is drawn like the single-neo sets: one random stream ``[2026, family, 6]`` in course order (the first
-courses of a longer set are the same courses), a course drawn again until its special jumps are where the plan
-puts them (``fixed_ok``).
+Each set is one random stream ``[2026, family, 6]`` in course order, a course redrawn until its special jumps are
+where the plan puts them (``fixed_ok``).
 """
 from __future__ import annotations
 
@@ -96,10 +86,8 @@ def slime_plan(i: int) -> dict:
 
 
 def posts_plan(i: int) -> dict:
-    """Course i of the posts sets: posts at ``POSTS_PATTERNS[i mod 4]``, kinds (4i + j) mod 90; two slime bounces,
-    kinds (2i + j) mod 41, at two of the other positions. Those two follow i mod 4 as the pattern does, so the
-    bounces sit at spec positions 1 and 5 (patterns 0 and 3) or 2 and 6 (patterns 1 and 2), always next to a post
-    (a property of the pinned sets 57 and 58, recorded here, not changed)."""
+    """Course i of the posts sets: posts at ``POSTS_PATTERNS[i mod 4]`` (kinds (4i + j) mod 90) and two slime
+    bounces (kinds (2i + j) mod 41)."""
     posts, kinds = post_kinds(), slime_kinds()
     where = POSTS_PATTERNS[i % len(POSTS_PATTERNS)]
     rest = [p for p in range(8) if p not in where]
@@ -152,10 +140,8 @@ POSTS_TRAIN_FAMILIES = tuple(range(90, 96))  # training courses with one post; n
 
 def slime_training_courses(families=SLIME_TRAIN_FAMILIES, per_family: int = 4100,
                            posts: bool = False) -> tuple[list[C.Course], list[int]]:
-    """Courses of 8 jump specs with one slime bounce (course i: kind i mod 41 at spec position (i div 41) mod 8, the
-    other jumps of levels 0-5; the sets' generator), none equal to a course of the slime or posts sets; each
-    course's level set to its kind (0-40). With ``posts``, one narrow post instead (``post_kinds``, types 41 on:
-    a bank of both can be mixed, ``neo_skill mix``)."""
+    """Training courses with one slime bounce (or, with ``posts``, one post), none in a held-out set; each course's
+    level is its kind."""
     held = held_slime_hashes()
     from .train import course_hash
     kinds = post_kinds() if posts else slime_kinds()

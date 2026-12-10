@@ -2,9 +2,7 @@
 
     python -m parkour.stress --checkpoint runs/NAME/checkpoints/best.pt --out results/stress.json
 
-Each condition generates 100 new courses per difficulty level (seed family 3,
-disjoint from training and from the main test set) and plays them with the
-deterministic policy in the simulator:
+Each condition plays 100 new courses per level (seed family 3) with the deterministic policy in the simulator:
 
   standard        10 jumps, turns 25%, start facing within 60 degrees (the test distribution)
   long            15 jumps (training used 5 to 12)

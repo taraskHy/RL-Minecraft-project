@@ -2,33 +2,14 @@
 
     python -m parkour.neo_dagger --checkpoint runs/neo-bc/checkpoints/latest.pt --out runs/neo_dagger_r1.pt
 
-Demonstrations from a standing start (parkour.neo_demos) teach single neos,
-but inside a course the bot reaches a neo's takeoff block moving, off centre
-and turned, right after the previous jump. Here the policy plays training
-courses with neos (levels 6 and 7, never the held-out ones); every time it
-first stands on a neo's takeoff block, its exact state is recorded. From each
-recorded state the cross-entropy method searches the policy's discrete
-actions (applied as ParkourEnv.step does) for sequences that land on the
-neo's target, never stand on the wall and never fall; up to ``--keep``
-distinct ones per state are kept. The observations along them are built with
-the environment's own observer, so the output is (observation, action) pairs
-for the behaviour-cloning loss (train.py --bc-pairs).
+The policy plays training courses with neos; each time it first stands on a neo's takeoff, its exact state is
+recorded, and a cross-entropy search over its discrete actions finds up to ``--keep`` sequences that land on the
+target without standing on the wall or falling. Output: (observation, action) pairs for ``train.py --bc-pairs``.
 
-With ``--prior`` (default 0.7) the search starts from the policy's own action
-probabilities along its own play from each state, so the sequences it finds
-differ from what the bot does only where that makes the neo land. Without it
-the search's random choices in ticks that do not matter (sprinting in the air,
-strafing) become noisy labels, and imitating them on ordinary course states
-made a first round collapse.
+``--prior`` starts the search from the policy's own action probabilities, and ``--simplify`` puts the policy's own
+choice back wherever the neo still lands, so only the corrections that matter remain as labels.
 
-Then every found sequence is simplified (``--simplify``): tick by tick and
-action part by action part (move, strafe, jump, sprint, turn), the bot's own
-choice at that state is put back whenever the neo still lands with it. What
-is left are only the corrections that matter: clean labels for imitation.
-
-A takeoff is a neo's when the straight line between its centre and the next
-platform's centre passes through a wall block (a block that is not part of a
-platform) at body height.
+A takeoff is a neo's when the straight line to the next platform's centre passes through a wall block at body height.
 """
 from __future__ import annotations
 
@@ -257,11 +238,8 @@ def _advance(pool, s, cidx, cp, target):
 
 
 def _rollout(model, pool, arrivals, idx, given, fixed, device):
-    """Play from each arrival: ``given`` actions where ``fixed`` is true, the policy's own choice elsewhere.
-
-    A plan lands on the arrival's target (the next platform unless it names one further on; then only after
-    standing on its ``touch`` platform, if any); the observation follows the checkpoint as the environment's does.
-    Returns (landed, land_tick, actions actually played)."""
+    """Play from each arrival: ``given`` actions where ``fixed``, the policy's own elsewhere. Returns (landed,
+    land_tick, actions played)."""
     obs_fn = Observer(device, water=model.obs_dim == OBS_DIM_WATER)
     arr = [arrivals[i] for i in idx]
     s = state_of(arr, device)
