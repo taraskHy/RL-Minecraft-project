@@ -25,9 +25,9 @@ import numpy as np
 import torch
 
 from . import courses as C
-from . import physics
-from .env import ACTION_DIMS, OBS_DIM, OBS_DIM_EXT, OBS_DIM_WATER, CoursePool, EnvConfig, LevelSampler, ParkourEnv, RewardConfig
-from .model import ActorCritic, RunningNorm
+from .env import (ACTION_DIMS, OBS_DIM, OBS_DIM_EXT, OBS_DIM_WATER, CoursePool, EnvConfig, FirstEpisode, LevelSampler,
+                  ParkourEnv, RewardConfig)
+from .model import ActorCritic, RunningNorm, load_model
 from .paths import RUNS
 
 TEST_SEED_FAMILY = 1  # numpy SeedSequence entropy [2026, family, ...]; training uses family 0
@@ -145,12 +145,7 @@ def expand_to_water(state: dict) -> dict:
 
 def load_frozen(path: str, device) -> ActorCritic:
     """A teacher: the checkpoint's network with its own observation normaliser, frozen."""
-    ck = torch.load(path, map_location=device, weights_only=False)
-    cfg = ck.get("config", {})
-    model = ActorCritic(obs_dim=ck["model"]["norm.mean"].shape[0], hidden=tuple(cfg.get("hidden", (512, 256, 128))),
-                        hidden_parts=tuple(p for p in cfg.get("hide", "").split(",") if p)).to(device)
-    model.load_state_dict(ck["model"])
-    model.eval()
+    model = load_model(path, device)
     for p in model.parameters():
         p.requires_grad_(False)
     return model
@@ -394,71 +389,48 @@ def evaluate(model: ActorCritic, pool: CoursePool, device, stall_ticks: int, det
     env = ParkourEnv(pool, EnvConfig(num_envs=n, stall_ticks=stall_ticks, max_ticks=max_ticks, fall_rule=fall_rule,
                                      extended_obs=model.obs_dim == OBS_DIM_EXT,
                                      water_obs=model.obs_dim == OBS_DIM_WATER), sampler=None)
-    obs = env.reset_all(torch.arange(n, device=device))
-    if settle:
-        idle = torch.zeros(n, 6, dtype=torch.bool, device=device)
-        for _ in range(settle):
-            env.state = physics.simulate(pool.world, env.course, env.state, idle)
-        env.dist = env._distance(env.state.pos, env.course, env.cp)
-        env.reset_memory(torch.ones(n, dtype=torch.bool, device=device))
-        obs = env.observe()
-    finished = torch.zeros(n, dtype=torch.bool, device=device)
-    success = torch.zeros(n, dtype=torch.bool, device=device)
-    fell = torch.zeros(n, dtype=torch.bool, device=device)
-    length = torch.zeros(n, dtype=torch.int64, device=device)
-    prog = torch.zeros(n, dtype=torch.float64, device=device)
+    env.reset_all(torch.arange(n, device=device))
+    obs = env.settle(settle)
+    ep = FirstEpisode(n, device)
     with torch.no_grad():
         for t in range(max_ticks):
             a, _, _ = model.act(obs, deterministic=deterministic)
             obs, _, _, _, _, info = env.step(a)
-            first = info["done"] & ~finished
-            success |= first & info["success"]
-            fell |= first & info["fell"]
-            length = torch.where(first, info["ep_len"], length)
-            prog = torch.where(first, info["progress_frac"], prog)
-            finished |= info["done"]
-            if t % 25 == 0 and bool(finished.all()):
+            ep.record(info)
+            if t % 25 == 0 and bool(ep.finished.all()):
                 break
-    lv = pool.level.cpu().numpy()
-    s, f, ln, pr = (t.cpu().numpy() for t in (success, fell, length, prog))
-    per_level = {}
-    for L in sorted(set(lv.tolist())):
-        m = lv == L
-        per_level[int(L)] = {"success": float(s[m].mean()), "fell": float(f[m].mean()),
-                             "progress": float(pr[m].mean()), "ticks_success": float(ln[m & s].mean()) if (m & s).any() else None,
-                             "n": int(m.sum())}
-    out = {"success": float(s.mean()), "per_level": per_level}
-    if per_course:
-        out["per_course"] = {"success": s.tolist(), "fell": f.tolist(), "ticks": ln.tolist(), "progress": pr.tolist()}
+    out = ep.results(pool.level)
+    if not per_course:
+        del out["per_course"]
     return out
 
 
 def evaluate_course_batches(model, courses, device, stall_ticks, batch_size, compact_ice=False):
-    """Same independent episodes, with only one batch's course grids on the GPU."""
+    """``evaluate`` on ``courses`` in batches, with only one batch's course grids on the GPU."""
     parts = []
-    if torch.device(device).type == 'cuda':
-        torch.cuda.empty_cache()
     for start in range(0, len(courses), batch_size):
+        if torch.device(device).type == "cuda":
+            torch.cuda.empty_cache()  # cached grids of other sizes can fill the GPU memory
         chunk = courses[start:start + batch_size]
-        batch_pool = CoursePool(chunk, device, C.GRID, compact_ice=compact_ice)
-        parts.append((len(chunk), evaluate(model, batch_pool, device, stall_ticks)))
-        del batch_pool
-        if torch.device(device).type == 'cuda':
-            # Retaining many differently sized cached grids can fill VRAM even
-            # though the live tensors fit. Release only unused allocator blocks.
-            torch.cuda.empty_cache()
-    per_level = {}
-    levels = sorted({L for _, result in parts for L in result['per_level']})
-    for L in levels:
-        rows = [r['per_level'][L] for _, r in parts if L in r['per_level']]
-        n = sum(r['n'] for r in rows)
-        row = {k: sum(r[k] * r['n'] for r in rows) / n for k in ('success', 'fell', 'progress')}
-        successes = sum(r['n'] * r['success'] for r in rows if r.get('ticks_success') is not None)
-        row['ticks_success'] = (sum(r['ticks_success'] * r['n'] * r['success'] for r in rows
-                                   if r.get('ticks_success') is not None) / successes) if successes else None
-        row['n'] = n
-        per_level[L] = row
-    return {'success': sum(n * r['success'] for n, r in parts) / len(courses), 'per_level': per_level}
+        parts.append((len(chunk), evaluate(model, CoursePool(chunk, device, C.GRID, compact_ice=compact_ice), device,
+                                           stall_ticks)))
+    return {"success": sum(n * r["success"] for n, r in parts) / len(courses),
+            "per_level": merge_levels([r["per_level"] for _, r in parts])}
+
+
+def merge_levels(parts: list[dict]) -> dict:
+    """Per-level results of several batches as one (means weighted by course count)."""
+    out = {}
+    for L in sorted({L for p in parts for L in p}):
+        rows = [p[L] for p in parts if L in p]
+        n = sum(r["n"] for r in rows)
+        row = {key: sum(r[key] * r["n"] for r in rows) / n for key in ("success", "fell", "progress")}
+        timed = [r for r in rows if r.get("ticks_success") is not None]
+        won = sum(r["n"] * r["success"] for r in timed)
+        row["ticks_success"] = sum(r["ticks_success"] * r["n"] * r["success"] for r in timed) / won if won else None
+        row["n"] = n
+        out[L] = row
+    return out
 
 
 def _save(obj, path: Path):
@@ -978,25 +950,32 @@ def train(cfg: TrainConfig) -> Path:
     return out
 
 
-def parse_args(argv=None) -> TrainConfig:
-    """Build a ``TrainConfig`` from command-line flags (one flag per field, ``--reward-*`` for the reward)."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    base = TrainConfig()
-    for f in dataclasses.fields(TrainConfig):
-        if f.name in ("reward", "hidden"):
-            continue
-        if isinstance(getattr(base, f.name), bool):
-            ap.add_argument("--" + f.name.replace("_", "-"), action="store_true")
-            continue
-        ap.add_argument("--" + f.name.replace("_", "-"), type=type(getattr(base, f.name)), default=getattr(base, f.name))
+def parse_config(cls, argv=None, optional_bools: bool = False, **parser_kw):
+    """Build a config dataclass ``cls`` from command-line flags: one ``--field-name`` per field, ``--reward-*``
+    for its ``RewardConfig`` and ``--hidden 512,256,128``. A bool field is a ``store_true`` flag, or with
+    ``optional_bools`` a ``--flag/--no-flag`` pair defaulting to the field's value."""
+    ap = argparse.ArgumentParser(**parser_kw)
+    base = cls()
+    own = [f.name for f in dataclasses.fields(cls) if f.name not in ("reward", "hidden")]
+    for name in own:
+        v, flag = getattr(base, name), "--" + name.replace("_", "-")
+        if isinstance(v, bool):
+            ap.add_argument(flag, action=argparse.BooleanOptionalAction if optional_bools else "store_true",
+                            default=v if optional_bools else False)
+        else:
+            ap.add_argument(flag, type=type(v), default=v)
     for f in dataclasses.fields(RewardConfig):
         ap.add_argument("--reward-" + f.name, type=float, default=getattr(RewardConfig(), f.name))
     ap.add_argument("--hidden", type=str, default=",".join(map(str, base.hidden)))
     a = ap.parse_args(argv)
-    kw = {f.name: getattr(a, f.name) for f in dataclasses.fields(TrainConfig) if f.name not in ("reward", "hidden")}
-    kw["reward"] = RewardConfig(**{f.name: getattr(a, "reward_" + f.name) for f in dataclasses.fields(RewardConfig)})
-    kw["hidden"] = tuple(int(x) for x in a.hidden.split(","))
-    return TrainConfig(**kw)
+    return cls(**{name: getattr(a, name) for name in own},
+               reward=RewardConfig(**{f.name: getattr(a, "reward_" + f.name) for f in dataclasses.fields(RewardConfig)}),
+               hidden=tuple(int(x) for x in a.hidden.split(",") if x))
+
+
+def parse_args(argv=None) -> TrainConfig:
+    """A ``TrainConfig`` from the command line."""
+    return parse_config(TrainConfig, argv, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 
 
 if __name__ == "__main__":

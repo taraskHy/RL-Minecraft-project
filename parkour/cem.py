@@ -25,6 +25,7 @@ from . import physics
 from .courses import JumpSpec, single_jump
 from .env import CoursePool, standing_on
 from .paths import CONFIGS
+from .model import default_device
 
 HORIZON = 32
 SAMPLES = 16384
@@ -132,7 +133,7 @@ def merge_into_levels() -> None:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--iterations", type=int, default=40)
-    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--device", default=default_device())
     ap.add_argument("--merge-levels", action="store_true",
                     help="only add the neo specs configs/jump_cem.json proves possible to configs/jump_levels_advanced.json")
     a = ap.parse_args(argv)

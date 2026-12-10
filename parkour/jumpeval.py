@@ -23,11 +23,10 @@ import math
 from pathlib import Path
 
 import numpy as np
-import torch
 
 from . import courses as C
 from .env import CoursePool
-from .live import load_model
+from .model import default_device, load_model
 from .paths import CONFIGS
 from .train import evaluate
 
@@ -57,7 +56,7 @@ def main(argv=None):
     ap.add_argument("--advanced", action="store_true", help="neo and run-up jump types (levels 6-8)")
     ap.add_argument("--extra", action="store_true", help="the extra jump kinds (head hitters, ice, shapes, slime, ladders)")
     a = ap.parse_args(argv)
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    dev = default_device()
     model = load_model(Path(a.checkpoint), dev)
     name = ("jump_feasibility_extra.json" if a.extra else
             "jump_feasibility_advanced.json" if a.advanced else "jump_feasibility.json")

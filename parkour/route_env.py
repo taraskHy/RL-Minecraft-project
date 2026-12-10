@@ -47,7 +47,7 @@ import torch
 
 from . import physics
 from .courses import MAX_PLATFORMS
-from .env import PLATFORM_SLOTS, STAND_EPS, CoursePool, EnvConfig, ParkourEnv
+from .env import PLATFORM_SLOTS, STAND_EPS, CoursePool, EnvConfig, FirstEpisode, ParkourEnv
 from .planner import MAX_GAP, PlannerConfig
 
 K = MAX_PLATFORMS
@@ -650,12 +650,7 @@ def evaluate_routed(jumper, pool: CoursePool, tables: RouteTables, choose=None, 
     env = ParkourEnv(pool, EnvConfig(num_envs=n, stall_ticks=stall_ticks, max_ticks=max_ticks, fall_rule=fall_rule),
                      sampler=None)
     env.reset_all(torch.arange(n, device=dev))
-    if settle:
-        idle = torch.zeros(n, 6, dtype=torch.bool, device=dev)
-        for _ in range(settle):
-            env.state = physics.simulate(pool.world, env.course, env.state, idle)
-        env.dist = env._distance(env.state.pos, env.course, env.cp)
-        env.reset_memory(torch.ones(n, dtype=torch.bool, device=dev))
+    env.settle(settle)
     run = RouteRunner(env, tables, pcfg, rcfg)
     events = [[] for _ in range(n)] if record else None
 
@@ -669,31 +664,17 @@ def evaluate_routed(jumper, pool: CoursePool, tables: RouteTables, choose=None, 
     with torch.no_grad():
         note(run.decide(torch.arange(n, device=dev), run.start_cells(), choose, fill_choose), 0)
         obs = run.observe()
-        finished = torch.zeros(n, dtype=torch.bool, device=dev)
-        success = torch.zeros(n, dtype=torch.bool, device=dev)
-        fell = torch.zeros(n, dtype=torch.bool, device=dev)
-        length = torch.zeros(n, dtype=torch.int64, device=dev)
+        ep = FirstEpisode(n, dev)
         for t in range(max_ticks):
             a, _, _ = jumper.act(obs, deterministic=True)
             _, _, _, _, _, info = env.step(a)
-            first = info["done"] & ~finished
-            success |= first & info["success"]
-            fell |= first & info["fell"]
-            length = torch.where(first, info["ep_len"], length)
-            finished |= info["done"]
-            if bool(finished.all()):
+            ep.record(info)
+            if bool(ep.finished.all()):
                 break
-            trig, cell = run.triggers(~finished)
+            trig, cell = run.triggers(~ep.finished)
             note(run.decide(trig.nonzero().squeeze(1), cell, choose, fill_choose), t + 1)
             obs = run.observe()
-    lv = pool.level.cpu().numpy()
-    s, f, ln = (x.cpu().numpy() for x in (success, fell, length))
-    per_level = {}
-    for L in sorted(set(lv.tolist())):
-        msk = lv == L
-        per_level[int(L)] = {"success": float(s[msk].mean()), "fell": float(f[msk].mean()), "n": int(msk.sum())}
-    out = {"success": float(s.mean()), "per_level": per_level,
-           "per_course": {"success": s.tolist(), "fell": f.tolist(), "ticks": ln.tolist()}}
+    out = ep.results(pool.level, ticks_success=False, progress=False)
     if record:
         out["events"] = events
     return out

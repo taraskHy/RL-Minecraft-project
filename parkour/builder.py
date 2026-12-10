@@ -415,11 +415,7 @@ def scan_to_course(blocks: list, start, goal, name: str = "build", via=(), box=N
                       shapes={k: d for k, (kind, d) in enumerate(kinds) if kind == "shape"},
                       ladders=np.array([[x - ox, y - oy, z - oz, f] for (x, y, z), f in sorted(ladders.items())],
                                        dtype=np.int64).reshape(-1, 4))
-    centres = course.centers()
-    course.spawn = centres[0].copy()
-    d = centres[1] - centres[0]
-    course.spawn_yaw = float(math.atan2(-d[0], -d[2]))  # Mineflayer yaw that faces the next platform
-    return course, origin, warnings
+    return C.face_next(course), origin, warnings
 
 
 def course_blocks(course: C.Course, origin=(0, 0, 0)) -> list:
@@ -540,17 +536,16 @@ class Checker:
         self.nets = None
 
     def _load(self):
-        import torch
-        from .live import load_model
+        from .model import load_model
         checkpoint, skill, router = self.paths
         model = load_model(Path(checkpoint), "cpu")
         sk = load_model(Path(skill), "cpu") if skill else None
         rt = fill = None
         if router:
-            from .route_policy import load_router
+            from .route_policy import load_router, router_fill
             from .route_train import router_choosers
             rt = router_choosers(load_router(Path(router), "cpu"), True)
-            fill = torch.load(router, map_location="cpu", weights_only=False)["config"].get("fill", "greedy")
+            fill = router_fill(router)
         self.nets = (model, sk, rt, fill)
 
     def check(self, req: dict) -> dict:

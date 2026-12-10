@@ -112,7 +112,7 @@ import os
 import re
 import sys
 import time
-from parkour.run_cache import append_jsonl_once, cache_lock, write_json_atomic
+from parkour.run_cache import append_jsonl_once, cache_lock, run_parts, write_json_atomic
 from dataclasses import asdict, dataclass, replace
 from functools import lru_cache
 from pathlib import Path
@@ -122,10 +122,10 @@ import torch
 
 from . import courses as C
 from . import physics
-from .env import (OBS_DIM, OBS_DIM_EXT, OBS_DIM_WATER, STAND_EPS, YAW_STEPS_DEG, CoursePool, EnvConfig, Observer, ParkourEnv, action_to_controls,
-                  standing_on)
-from .live import load_model
-from .neo_dagger import ELITE, HORIZON, neo_takeoffs
+from .env import (OBS_DIM, OBS_DIM_EXT, OBS_DIM_WATER, STAND_EPS, YAW_STEPS_DEG, CoursePool, EnvConfig, FirstEpisode,
+                  Observer, ParkourEnv, act_tick, action_to_controls, standing_on)
+from .model import default_device, load_model
+from .neo_dagger import ELITE, HORIZON, neo_takeoffs, start_distribution, state_of
 from .paths import ROOT
 from .train import TEST_SEED_FAMILY, VALIDATION_FAMILY, course_hash, held_out_courses
 
@@ -244,7 +244,7 @@ def corner_gap(pool: CoursePool, arrival: dict, seq, device) -> float:
     that far apart. The server orders the bot's displacement, this the tick's velocity, so a tick whose move already
     collided can be counted though the server sees nothing: a stricter check, never a looser one in the recorded
     runs."""
-    s = _state_rows([arrival], device)
+    s = state_of([arrival], device)
     course = torch.tensor([arrival["course"]], device=device)
     acts = torch.as_tensor(np.asarray(seq), dtype=torch.int64, device=device).reshape(-1, 5)
     steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
@@ -273,15 +273,12 @@ def brake_plan(pool: CoursePool, rules: "Rules", arrival: dict, ticks: int, devi
     seqs[:, :, 4] = YAW_STEPS_DEG.index(0.0)  # no turn
     for j, k in enumerate(ks):
         seqs[j, :k, 0] = 0  # back
-    s = _state_rows([arrival] * len(ks), device)
+    s = state_of([arrival] * len(ks), device)
     course = torch.full((len(ks),), arrival["course"], device=device)
     acts = torch.as_tensor(seqs, device=device)
-    steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
     alive = torch.ones(len(ks), dtype=torch.bool, device=device)
     for t in range(ticks):
-        y = s.yaw + steps[acts[:, t, 4]]
-        s.yaw = torch.remainder(y + math.pi, 2 * math.pi) - math.pi
-        s = physics.simulate(pool.world, course, s, action_to_controls(acts[:, t]))
+        s = act_tick(pool.world, course, s, acts[:, t])
         alive &= ~(rules.on_obstacle(s, course) & ~physics.in_water(pool.world, course, s.pos))
     still = standing_on(pool, s, course)[:, arrival["cp"]] & (torch.linalg.norm(s.vel[:, [0, 2]], dim=-1) < 1e-3)
     ok = torch.nonzero(alive & still).flatten().tolist()
@@ -679,23 +676,15 @@ class Rules:
         return s.on_ground & (over & level).any(dim=1)
 
 
-def _state_rows(arrivals: list[dict], device) -> physics.PlayerState:
-    t = lambda key, dt: torch.tensor([a[key] for a in arrivals], dtype=dt, device=device)  # noqa: E731
-    return physics.PlayerState(t("pos", torch.float64), t("vel", torch.float64), t("yaw", torch.float64),
-                               t("on_ground", torch.bool), t("jump_ticks", torch.int64), t("collided_h", torch.bool),
-                               t("collided_v", torch.bool))
-
-
 def policy_prior(model, pool: CoursePool, arrivals: list[dict], device, horizon: int) -> dict:
     """The policy's action probabilities along its own deterministic play from each arrival, (A, T, K) per head.
 
     ``neo_dagger.policy_prior`` with the horizon as a parameter (a water skill sees the water observation)."""
     obs_fn = Observer(device, water=model.obs_dim == OBS_DIM_WATER)
-    s = _state_rows(arrivals, device)
+    s = state_of(arrivals, device)
     cidx = torch.tensor([a["course"] for a in arrivals], device=device)
     cp = torch.tensor([a["cp"] for a in arrivals], device=device)
     last = torch.tensor([a["last_action"] for a in arrivals], device=device)
-    steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
     probs = {k: [] for k in HEADS}
     with torch.no_grad():
         for _ in range(horizon):
@@ -706,9 +695,7 @@ def policy_prior(model, pool: CoursePool, arrivals: list[dict], device, horizon:
                 probs[k].append(torch.softmax(lg.float(), -1))
                 acts.append(lg.argmax(-1))
             a = torch.stack(acts, -1)
-            y = s.yaw + steps[a[:, 4]]
-            s.yaw = torch.remainder(y + math.pi, 2 * math.pi) - math.pi
-            s = physics.simulate(pool.world, cidx, s, action_to_controls(a))
+            s = act_tick(pool.world, cidx, s, a)
             k = torch.arange(C.MAX_PLATFORMS, device=device)
             cp = torch.maximum(cp, torch.where(standing_on(pool, s, cidx), k, torch.full_like(k, -1)).amax(1))
             last = a
@@ -732,8 +719,7 @@ def search(pool: CoursePool, rules: Rules, arrivals: list[dict], device, cfg: As
     """
     gen = torch.Generator(device=device).manual_seed(seed)
     A, S, T = len(arrivals), cfg.samples, horizon
-    steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
-    init = _state_rows(arrivals, device)
+    init = state_of(arrivals, device)
     course = torch.tensor([a["course"] for a in arrivals], device=device)
     target = torch.tensor([a.get("target", a["cp"] + 1) for a in arrivals], device=device)
     tops = torch.stack([torch.tensor(float(a["floor"]), dtype=torch.float64, device=device) if "floor" in a else
@@ -743,15 +729,7 @@ def search(pool: CoursePool, rules: Rules, arrivals: list[dict], device, cfg: As
     if any(a.get("touch", -1) >= 0 for a in arrivals):
         touch = torch.tensor([a.get("touch", -1) for a in arrivals], device=device)
         via = pool.centre[course, touch.clamp(min=0)]
-    p = {"move": torch.tensor([0.05, 0.15, 0.8], device=device).repeat(A, T, 1),
-         "strafe": torch.full((A, T, 3), 1 / 3, device=device),
-         "jump": torch.tensor([0.7, 0.3], device=device).repeat(A, T, 1),
-         "sprint": torch.tensor([0.2, 0.8], device=device).repeat(A, T, 1),
-         "yaw": torch.tensor([0.05, 0.1, 0.15, 0.4, 0.15, 0.1, 0.05], device=device).repeat(A, T, 1)}
-    if prior is not None and cfg.prior > 0:
-        for key in p:
-            p[key] = (cfg.prior * prior[key] + (1 - cfg.prior) * p[key]).clamp(min=0.01)
-            p[key] = p[key] / p[key].sum(-1, keepdim=True)
+    p = start_distribution(A, T, device, prior, cfg.prior)
     found = [[] for _ in range(A)]
     seen = [set() for _ in range(A)]
     rounds = [0] * A
@@ -778,10 +756,7 @@ def search(pool: CoursePool, rules: Rules, arrivals: list[dict], device, cfg: As
             tch, via_r = rep(touch), rep(via)
             touched = tch < 0
         for t in range(T):
-            y = s.yaw + steps[acts["yaw"][:, t]]
-            s.yaw = torch.remainder(y + math.pi, 2 * math.pi) - math.pi
-            a_t = torch.stack([acts[k][:, t] for k in HEADS], -1)
-            s = physics.simulate(pool.world, cidx, s, action_to_controls(a_t))
+            s = act_tick(pool.world, cidx, s, torch.stack([acts[k][:, t] for k in HEADS], -1))
             if pool.world.water is None:
                 alive &= ~rules.on_obstacle(s, cidx) & (s.pos[:, 1] > top_r - 1.0)
             else:  # in water (a pool between the platforms): neither the fall line nor an obstacle
@@ -865,14 +840,8 @@ def evaluate_assisted(model, pool: CoursePool, device, cfg: AssistConfig, stall_
         raise ValueError(f"{', '.join(per_request)} act per request (plan_once): they need batch 1")
     env = ParkourEnv(pool, EnvConfig(num_envs=n, stall_ticks=stall_ticks, max_ticks=max_ticks, fall_rule=fall_rule,
                                      extended_obs=model.obs_dim == OBS_DIM_EXT, water_obs=water_obs), sampler=None)
-    obs = env.reset_all(torch.arange(n, device=device))
-    if settle:
-        idle = torch.zeros(n, 6, dtype=torch.bool, device=device)
-        for _ in range(settle):
-            env.state = physics.simulate(pool.world, env.course, env.state, idle)
-        env.dist = env._distance(env.state.pos, env.course, env.cp)
-        env.reset_memory(torch.ones(n, dtype=torch.bool, device=device))
-        obs = env.observe()
+    env.reset_all(torch.arange(n, device=device))
+    obs = env.settle(settle)
     rules = Rules(pool)
     takeoffs = [neo_takeoffs(c) for c in pool.courses]
     planned = [planned_takeoffs(c, cfg.jumps) for c in pool.courses]
@@ -909,11 +878,8 @@ def evaluate_assisted(model, pool: CoursePool, device, cfg: AssistConfig, stall_
     plan_t = torch.full((n,), -1, dtype=torch.int64, device=device)  # the platform a plan ends on
     braking = torch.zeros(n, dtype=torch.bool, device=device)  # the queued actions are a brake_plan
     rows = torch.arange(n, device=device)
-    finished = torch.zeros(n, dtype=torch.bool, device=device)
-    success = torch.zeros(n, dtype=torch.bool, device=device)
-    fell = torch.zeros(n, dtype=torch.bool, device=device)
-    length = torch.zeros(n, dtype=torch.int64, device=device)
-    prog = torch.zeros(n, dtype=torch.float64, device=device)
+    ep = FirstEpisode(n, device)
+    finished = ep.finished  # (updated in place)
     took = torch.zeros_like(neo)  # the values the first episode's checkpoint took (neo_done); it starts at 0
     took[:, 0] = True
     reached = [set() for _ in range(n)]
@@ -1025,11 +991,7 @@ def evaluate_assisted(model, pool: CoursePool, device, cfg: AssistConfig, stall_
                 plan_pos = plan_pos + active.to(torch.int64)
             obs, _, _, _, _, info = env.step(a)
             done = info["done"]
-            first = done & ~finished
-            success |= first & info["success"]
-            fell |= first & info["fell"]
-            length = torch.where(first, info["ep_len"], length)
-            prog = torch.where(first, info["progress_frac"], prog)
+            first = ep.record(info)
             ended = active & (plan_pos >= plan_len)  # a plan's last action was just played
             retry_now = ended & braking  # a brake just ended: retry at once
             braking &= ~ended
@@ -1038,7 +1000,6 @@ def evaluate_assisted(model, pool: CoursePool, device, cfg: AssistConfig, stall_
                     plans["played"] += 1
                     ok = bool(info["success"][i]) if bool(first[i]) else int(env.cp[i]) >= int(plan_t[i])
                     plans["landed_as_planned"] += int(ok)
-            finished |= done
             plan_len = torch.where(done, torch.zeros_like(plan_len), plan_len)
             cp = env.cp
             took[rows, cp] = took[rows, cp] | ~finished  # (a finished episode's last value: from its progress)
@@ -1052,23 +1013,30 @@ def evaluate_assisted(model, pool: CoursePool, device, cfg: AssistConfig, stall_
             searches(t, cp, on, ended, retry_now)
             if t % 25 == 0 and bool(finished.all()):
                 break
-    lv = pool.level.cpu().numpy()
-    s, f, ln, pr = (x.cpu().numpy() for x in (success, fell, length, prog))
-    last = (pool.n - 1).cpu().numpy()
-    cp_final = np.rint(pr * last).astype(int)
-    took = took.cpu().numpy()
-    per_course = []
-    for i in range(n):
-        ks = takeoffs[i]
-        cps = set(np.flatnonzero(took[i]).tolist()) | {int(cp_final[i])}
-        per_course.append({"success": bool(s[i]), "fell": bool(f[i]), "ticks": int(ln[i]), "progress": float(pr[i]),
-                           "level": int(lv[i]), "neos": len(ks), "neos_reached": len(reached[i]),
-                           "neos_passed": sum(1 for k in ks if k in reached[i] and (s[i] or cp_final[i] > k)),
-                           "neo_done": neo_done(ks, cps),
-                           "stopped_at": int(cp_final[i]) if not s[i] else None,
-                           "stopped_at_neo": bool(not s[i] and int(cp_final[i]) in ks),
-                           "stopped_at_kind": None if s[i] else jump_kind(pool.courses[i], int(cp_final[i]), ks)})
+    per_course = neo_course_rows(pool, ep, took, takeoffs, reached)
     return {"per_course": per_course, "events": events, "plans": plans, "search_seconds": round(search_seconds, 1)}
+
+
+def neo_course_rows(pool: CoursePool, ep: FirstEpisode, took: torch.Tensor, takeoffs: list, reached: list) -> list:
+    """Per-course outcome rows of a neo evaluation: the first episode and how it went at each neo.
+
+    ``took`` (N, K): the checkpoint values the first episode took; ``reached``: per course, the neo takeoffs it
+    stood on."""
+    s, f, ln, pr = ep.arrays()
+    lv = pool.level.cpu().numpy()
+    cp_final = np.rint(pr * (pool.n - 1).cpu().numpy()).astype(int)
+    took = took.cpu().numpy()
+    rows = []
+    for i, ks in enumerate(takeoffs):
+        cps = set(np.flatnonzero(took[i]).tolist()) | {int(cp_final[i])}
+        rows.append({"success": bool(s[i]), "fell": bool(f[i]), "ticks": int(ln[i]), "progress": float(pr[i]),
+                     "level": int(lv[i]), "neos": len(ks), "neos_reached": len(reached[i]),
+                     "neos_passed": sum(1 for k in ks if k in reached[i] and (s[i] or cp_final[i] > k)),
+                     "neo_done": neo_done(ks, cps),
+                     "stopped_at": int(cp_final[i]) if not s[i] else None,
+                     "stopped_at_neo": bool(not s[i] and int(cp_final[i]) in ks),
+                     "stopped_at_kind": None if s[i] else jump_kind(pool.courses[i], int(cp_final[i]), ks)})
+    return rows
 
 
 def neo_done(takeoffs: list[int], values: set) -> bool:
@@ -1231,49 +1199,8 @@ def _cached_part(path, meta, bounds):
 
 def _run_parts(a, meta, count) -> list[dict]:
     """Run the parts of a split run that are not finished yet (at most --jobs at once); return all parts."""
-    import subprocess
-    folder = Path(a.parts_dir) / a.name
-    files = [folder / f"{k}of{a.parts}.json" for k in range(1, a.parts + 1)]
-    for k, f in enumerate(files, 1):
-        if f.exists():
-            _cached_part(f, meta, part_bounds(count, k, a.parts))
-    todo = [k for k, f in enumerate(files, 1) if not f.exists()]
-    running = []
-    try:
-        while todo or running:
-            while todo and len(running) < a.jobs:
-                k = todo.pop(0)
-                log = open(folder / f"{k}of{a.parts}.log", "a")
-                try:
-                    proc = subprocess.Popen(_part_command(a, k, a.parts), cwd=str(ROOT), stdout=log,
-                                            stderr=subprocess.STDOUT,
-                                            creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
-                except BaseException:
-                    log.close()
-                    raise
-                running.append((k, proc, log))
-            time.sleep(5)
-            for item in [r for r in running if r[1].poll() is not None]:
-                running.remove(item)
-                item[2].close()
-                if item[1].returncode != 0:
-                    raise SystemExit(f"part {item[0]} of {a.parts} failed (see {folder / f'{item[0]}of{a.parts}.log'})")
-    finally:
-        for _, proc, log in running:
-            if proc.poll() is None:
-                if os.name == 'nt':
-                    # Windows venv python.exe is a launcher; stop its child too.
-                    subprocess.run(['taskkill', '/PID', str(proc.pid), '/T', '/F'],
-                                   capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
-                else:
-                    proc.terminate()
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-            log.close()
-    return [_cached_part(f, meta, part_bounds(count, k, a.parts)) for k, f in enumerate(files, 1)]
+    return run_parts(lambda k: _part_command(a, k, a.parts), Path(a.parts_dir) / a.name, a.parts, a.jobs,
+                     lambda k, f: _cached_part(f, meta, part_bounds(count, k, a.parts)))
 
 
 def main(argv=None):
@@ -1330,7 +1257,7 @@ def main(argv=None):
     if a.skill and (not a.off or a.part or a.parts or a.serve):
         raise SystemExit("--skill plays with the assist off (--off), in one run")
     cfg = AssistConfig(enabled=not a.off, **{k: getattr(a, k) for k in asdict(AssistConfig()) if k != "enabled"})
-    dev = a.device or ("cuda" if torch.cuda.is_available() else "cpu")
+    dev = a.device or default_device()
     if a.serve:
         courses = courses_from_file(json.loads(Path(a.courses_file).read_text())["courses"])
         serve(load_model(Path(a.checkpoint), dev), courses, cfg, dev)

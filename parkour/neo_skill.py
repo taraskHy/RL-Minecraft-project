@@ -46,7 +46,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import time
 from pathlib import Path
 
@@ -55,13 +54,12 @@ import torch
 
 from . import courses as C
 from . import physics
-from .env import (FALL_MARGIN, MAX_PLATFORMS, CoursePool, EnvConfig, LevelSampler, ParkourEnv, action_to_controls,
-                  on_obstacle)
-from .live import load_model
+from .env import CoursePool, EnvConfig, LevelSampler, ParkourEnv
+from .model import load_model
 from .neo_assist import (SINGLE_FRESH_TEST_FAMILY, SINGLE_FRESH_TEST_FAMILY_2, SINGLE_FRESH_TEST_FAMILY_3,
                          SINGLE_FRESH_TEST_FAMILY_4, SINGLE_TEST_FAMILY, SINGLE_VALIDATION_FAMILY, TWO_SPACINGS,
                          TWO_TEST_FAMILY, TWO_VALIDATION_FAMILY, held_neo_hashes, single_neo_courses, single_neo_types,
-                         skill_cps, two_neo_courses, two_neo_plan)
+                         two_neo_courses, two_neo_plan)
 from .neo_dagger import neo_takeoffs
 from .paths import ROOT
 from .train import course_hash
@@ -159,13 +157,8 @@ def collect_starts(model, courses: list[C.Course], device, settle: int = 0, max_
     pool = CoursePool(courses, device, C.GRID)
     n = len(courses)
     env = ParkourEnv(pool, EnvConfig(num_envs=n, stall_ticks=200, max_ticks=max_ticks), sampler=None)
-    obs = env.reset_all(torch.arange(n, device=device))
-    if settle:
-        idle = torch.zeros(n, 6, dtype=torch.bool, device=device)
-        for _ in range(settle):
-            env.state = physics.simulate(pool.world, env.course, env.state, idle)
-        env.dist = env._distance(env.state.pos, env.course, env.cp)
-        obs = env.observe()
+    env.reset_all(torch.arange(n, device=device))
+    obs = env.settle(settle)
     if blocks is None:
         blocks = [(b[0], b[2]) for b in (merged_block(c) for c in courses)]  # (one neo: block's own k and first)
     first = torch.tensor([b[1] for b in blocks], device=device)
@@ -411,78 +404,32 @@ class SegmentEnv(ParkourEnv):
         self.dist = torch.where(mask, self._distance(self.state.pos, self.course, self.cp), self.dist)
         self.reset_memory(mask)
 
-    def step(self, action: torch.Tensor):
-        """``ParkourEnv.step`` with the block's end as the goal and a skipped platform as a fall."""
-        cfg = self.cfg.reward
+    def _block(self):
+        """Each row's takeoff k, second takeoff (or None) and block end, for the course it is on."""
         kk = self.slot["k"][self.course]
         kk2 = self.slot["k2"][self.course] if "k2" in self.slot else None  # (a second neo; = kk with one neo)
         end = self.slot["end"][self.course]
-        ctrl = torch.ones_like(self.cp, dtype=torch.bool)  # the given action is played
         if self.base is not None:  # the jump after the block is the base's
             end = torch.minimum(end + 1, self.pool.n[self.course] - 1)
+        return kk, kk2, end
+
+    def _goal(self, new_cp: torch.Tensor, last: torch.Tensor):
+        kk, kk2, end = self._block()
+        return block_rule(self.cp, new_cp, kk, end, kk2)
+
+    def step(self, action: torch.Tensor):
+        """``ParkourEnv.step`` with the block's end as the goal and a skipped platform as a fall."""
+        ctrl = torch.ones_like(self.cp, dtype=torch.bool)  # the given action is played
+        if self.base is not None:
+            kk, kk2, _ = self._block()
             ctrl = self.cp < (kk if kk2 is None else kk2) + 2
             if not bool(ctrl.all()):
                 with torch.no_grad():
                     o = self.observe()[:, :self.base.obs_dim]  # (a standard base beside a water skill: its prefix)
                     action = torch.where(ctrl[:, None], action, self.base.act(o, deterministic=True)[0])
-        s = self.state
-        yaw = s.yaw + self.yaw_steps[action[:, 4]]
-        s.yaw = torch.remainder(yaw + math.pi, 2 * math.pi) - math.pi
-        prev_ground = s.on_ground
-        new = physics.simulate(self.pool.world, self.course, s, action_to_controls(action))
-        self.state = new
-        self.last_action = action
-        self.ticks = self.ticks + 1
-        if self.cfg.extended_obs:
-            self._remember_landings(prev_ground)
-
-        stand = self.standing_on(new, self.course)
-        k = self.k_range[None, :]
-        ahead = stand & (k > self.cp[:, None])
-        reached = torch.where(ahead, k, torch.full_like(k, -1)).amax(dim=1)
-        new_cp = torch.maximum(self.cp, reached)
-        gained = (new_cp - self.cp).to(torch.float64)
-        last = self.pool.n[self.course] - 1
-        success, skipped = block_rule(self.cp, new_cp, kk, end, kk2)
-
-        dist = self._distance(new.pos, self.course, new_cp)
-        progress = self.dist - dist  # (a skip still earns its landings and progress, then the fall penalty)
-        j = new_cp[:, None] + self.fall_range[None, :]
-        jv = (j >= 0) & (j <= last[:, None])
-        tops = self.pool.top[self.course[:, None], j.clamp(0, MAX_PLATFORMS - 1)]
-        tops = torch.where(jv, tops, torch.full_like(tops, math.inf))
-        fell = (new.pos[:, 1] < tops.amin(dim=1) - FALL_MARGIN) & ~success
-        obstacle = on_obstacle(self.pool, new, self.course)
-        if self.pool.world.water is not None:  # (as ParkourEnv.step: in water is neither)
-            from .env import in_water
-            wet = in_water(self.pool, new, self.course)
-            fell, obstacle = fell & ~wet, obstacle & ~wet
-        fell = fell | (obstacle & ~success) | skipped
-
-        self.stall = torch.where(gained > 0, torch.zeros_like(self.stall), self.stall + 1)
-        truncated = ((self.stall >= self.cfg.stall_ticks) | (self.ticks >= self.cfg.max_ticks)) & ~success & ~fell
-        stalled = truncated & (self.stall >= self.cfg.stall_ticks) & (cfg.stall > 0)
-        terminal = success | fell | stalled
-        reward = (cfg.progress * progress + cfg.landing * gained + cfg.goal * success.to(torch.float64)
-                  - cfg.fall * fell.to(torch.float64) - cfg.stall * stalled.to(torch.float64) - cfg.time)
-        self.cp = new_cp
-        self.dist = dist
-        self.ep_return = self.ep_return + reward
-
-        done = terminal | truncated
-        final_obs = self.observe()
-        level = self.pool.level[self.course]
-        frac = new_cp.to(torch.float64) / last.clamp(min=1).to(torch.float64)
-        d = done.to(torch.float64)
-        for i, v in enumerate((d, (success & done).to(torch.float64), fell.to(torch.float64),
-                               truncated.to(torch.float64), d * self.ticks, d * self.ep_return, d * frac)):
-            self.stats[i].index_add_(0, level, v)
-        info = {"done": done, "success": success & done, "fell": fell, "truncated": truncated,
-                "ep_len": self.ticks, "ep_return": self.ep_return, "level": level, "progress_frac": frac,
-                "course": self.course, "skipped": skipped, "ctrl": ctrl}
-        self._apply_reset(done, self._sample_courses(self.n))
-        obs = self.observe()
-        return obs, reward.to(torch.float32), terminal, truncated & ~stalled, final_obs, info
+        out = super().step(action)
+        out[-1]["ctrl"] = ctrl
+        return out
 
 
 def takeoff_states(skill, bank: SegmentBank, idx: list[int], device, waits=(0, 10, 20), max_ticks: int = 600,

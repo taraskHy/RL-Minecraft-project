@@ -144,3 +144,19 @@ class ActorCritic(nn.Module):
             "layers": layers, "meta": meta or {},
         }
         Path(path).write_text(json.dumps(data))
+
+
+def default_device() -> str:
+    """"cuda" when a GPU is available, else "cpu"."""
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+def load_model(checkpoint, device) -> ActorCritic:
+    """A checkpoint's network in eval mode, with the size and hidden observation parts it was trained with."""
+    ck = torch.load(checkpoint, map_location=device, weights_only=False)
+    cfg = ck.get("config", {})
+    model = ActorCritic(obs_dim=ck["model"]["norm.mean"].shape[0], hidden=tuple(cfg.get("hidden", (512, 256, 128))),
+                        hidden_parts=tuple(p for p in cfg.get("hide", "").split(",") if p)).to(device)
+    model.load_state_dict(ck["model"])
+    model.eval()
+    return model

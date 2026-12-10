@@ -38,9 +38,11 @@ import numpy as np
 import torch
 
 from . import physics
-from .courses import Course, JumpSpec, _beam, _platform_after, _spec_from, bounce_exit, exit_spec, shape_geometry, single_jump
+from .courses import (Course, JumpSpec, _beam, _platform_after, _spec_from, bounce_exit, exit_spec, face_next, shape_geometry,
+                      single_jump)
 from .env import CoursePool, on_obstacle, standing_on
 from .paths import CONFIGS
+from .model import default_device
 
 GAPS = range(0, 6)
 DYS = (-3, -2, -1, 0, 1)
@@ -335,11 +337,7 @@ def exit_course(block: str, size: tuple) -> Course:
     prev = np.array([4, 4 + size[0] - 1, 12, 12 + size[1] - 1, 8], dtype=np.int64)
     new = _platform_after(prev, 0, exit_spec(block))
     c = Course(np.stack([prev, new]), np.zeros(3), 0.0, specs=[exit_spec(block)], shapes={0: block})
-    centres = c.centers()
-    c.spawn = centres[0].copy()
-    d = centres[1] - centres[0]
-    c.spawn_yaw = float(math.atan2(-d[0], -d[2]))
-    return c
+    return face_next(c)
 
 
 def _evaluate_courses(courses, device):
@@ -518,7 +516,7 @@ def assign_level(forgiveness: float) -> int | None:
 def main(argv=None):
     """Command line: run the study selected by the flags and write the configs/ files (see the module docstring)."""
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--device", default=default_device())
     ap.add_argument("--beam", action="store_true", help="study jumps under a head-hitter beam")
     ap.add_argument("--advanced", action="store_true", help="study neo, momentum and wide jumps")
     ap.add_argument("--extra", action="store_true", help="study head hitters, ice run-ups, shaped blocks, slime, ladders")

@@ -34,8 +34,9 @@ import torch
 
 from . import courses as C
 from . import physics
-from .env import YAW_STEPS_DEG, CoursePool, EnvConfig, ParkourEnv, on_obstacle, standing_on
+from .env import ACTION_HEADS, CoursePool, EnvConfig, ParkourEnv, act_tick, on_obstacle, standing_on
 from .paths import CONFIGS, RUNS
+from .model import default_device
 
 HORIZON = 32
 SAMPLES = 16384
@@ -59,7 +60,6 @@ def search(course: C.Course, device, seed: int, yaw_bias: float, iterations: int
     cidx = torch.zeros(n, dtype=torch.int64, device=device)
     target = pool.centre[0, 1]
     low = min(float(pool.top[0, 0]), float(pool.top[0, 1]))
-    steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
     p = {"move": torch.tensor([0.05, 0.15, 0.8], device=device).repeat(T, 1),
          "strafe": torch.full((T, 3), 1 / 3, device=device),
          "jump": torch.tensor([0.7, 0.3], device=device).repeat(T, 1),
@@ -85,13 +85,7 @@ def search(course: C.Course, device, seed: int, yaw_bias: float, iterations: int
         land_tick = torch.full((n,), T, dtype=torch.int64, device=device)
         closest = torch.full((n,), 1e9, device=device, dtype=torch.float64)
         for t in range(T):
-            # Exactly ParkourEnv.step: turn first, then move.
-            y = s.yaw + steps[acts["yaw"][:, t]]
-            s.yaw = torch.remainder(y + math.pi, 2 * math.pi) - math.pi
-            m = acts["move"][:, t]
-            ctrl = torch.stack((m == 2, m == 0, acts["strafe"][:, t] == 0, acts["strafe"][:, t] == 2,
-                                acts["jump"][:, t] == 1, acts["sprint"][:, t] == 1), -1)
-            s = physics.simulate(pool.world, cidx, s, ctrl)
+            s = act_tick(pool.world, cidx, s, torch.stack([acts[k][:, t] for k in ACTION_HEADS], -1))
             alive &= ~on_obstacle(pool, s, cidx) & (s.pos[:, 1] > low - 1.0)
             now = standing_on(pool, s, cidx)[:, 1] & alive & ~landed
             land_tick = torch.where(now, torch.full_like(land_tick, t + 1), land_tick)
@@ -156,7 +150,7 @@ def main(argv=None):
     ap.add_argument("--per-run", type=int, default=400, help="distinct sequences kept per search")
     ap.add_argument("--seeds", type=int, default=4)
     ap.add_argument("--iterations", type=int, default=40)
-    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--device", default=default_device())
     a = ap.parse_args(argv)
     layouts = [r for r in json.loads((CONFIGS / "jump_cem.json").read_text())["specs"] if r["neo"] == 1 and r["landed"]]
     t0 = time.time()

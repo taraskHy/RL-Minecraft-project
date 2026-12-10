@@ -30,10 +30,10 @@ import torch
 
 from . import courses as C
 from .env import CoursePool
-from .live import load_model
+from .model import default_device, load_model
 from .planner import PlannerConfig, evaluate_planned, failure_modes
 from .route_env import RouteConfig, RouteTables, evaluate_routed
-from .route_policy import load_router
+from .route_policy import load_router, router_fill
 from .route_train import router_choosers
 from .train import (OBSTACLE_TEST_FAMILY, OBSTACLE_VALIDATION_FAMILY, TEST_SEED_FAMILY, VALIDATION_FAMILY, evaluate,
                     held_out_courses)
@@ -76,7 +76,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     per_level = a.per_level or (300 if a.set == "validation" else 200)
     rules = [r for r in a.rules.split(",") if r]
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    dev = default_device()
     jumper = load_model(Path(a.jumper), dev)
     choose = fill = None
     fill_mode = a.fill or "greedy"
@@ -85,7 +85,7 @@ def main(argv=None):
     elif a.router != "greedy":
         net = load_router(Path(a.router), dev)
         choose, fill = router_choosers(net, True)
-        fill_mode = a.fill or torch.load(a.router, map_location="cpu", weights_only=False)["config"].get("fill", "greedy")
+        fill_mode = a.fill or router_fill(a.router)
     rcfg = RouteConfig(fill=fill_mode if fill_mode in ("greedy", "policy") else "greedy")
     pcfg = PlannerConfig()
     measured = "simulator (GPU)" if dev == "cuda" else "simulator (CPU)"

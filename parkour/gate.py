@@ -128,9 +128,9 @@ import torch.nn as nn
 from . import courses as C
 from . import paths
 from . import train as T
-from .env import (MAX_PLATFORMS, OBS_DIM, SCAN_CEILING_LEVELS, CoursePool, EnvConfig, LevelSampler, ParkourEnv,
-                  RewardConfig)
-from .model import RunningNorm, mlp
+from .env import (MAX_PLATFORMS, OBS_DIM, SCAN_CEILING_LEVELS, CoursePool, EnvConfig, FirstEpisode, LevelSampler,
+                  ParkourEnv, RewardConfig)
+from .model import RunningNorm, default_device, mlp
 from .paths import RUNS
 
 FORMAT = "parkour-gate-v1"
@@ -497,11 +497,7 @@ def play(gate: Gate | None, experts: Experts, pool: CoursePool, device, stall_ti
     k = len(experts.names)
     slot = torch.zeros(n, dtype=torch.int64, device=device)
     decide = torch.ones(n, dtype=torch.bool, device=device)
-    finished = torch.zeros(n, dtype=torch.bool, device=device)
-    success = torch.zeros(n, dtype=torch.bool, device=device)
-    fell = torch.zeros(n, dtype=torch.bool, device=device)
-    length = torch.zeros(n, dtype=torch.int64, device=device)
-    prog = torch.zeros(n, dtype=torch.float64, device=device)
+    ep = FirstEpisode(n, device)
     decisions = torch.zeros(n, k, dtype=torch.int64, device=device)
     ticks = torch.zeros(n, k, dtype=torch.int64, device=device)
     for t in range(max_ticks):
@@ -511,7 +507,7 @@ def play(gate: Gate | None, experts: Experts, pool: CoursePool, device, stall_ti
         else:
             choice = torch.full_like(slot, fixed_slot)
         slot = torch.where(decide, choice, slot)
-        live = torch.nn.functional.one_hot(slot, k) * (~finished)[:, None]
+        live = torch.nn.functional.one_hot(slot, k) * (~ep.finished)[:, None]
         decisions += live * decide[:, None]
         ticks += live
         cp = env.cp
@@ -519,39 +515,11 @@ def play(gate: Gate | None, experts: Experts, pool: CoursePool, device, stall_ti
         if trace is not None:
             trace.append({"decide": decide.clone(), "slot": slot.clone(), "cp": cp.clone(), "done": info["done"].clone()})
         decide = info["done"] | (env.cp > cp)
-        first = info["done"] & ~finished
-        success |= first & info["success"]
-        fell |= first & info["fell"]
-        length = torch.where(first, info["ep_len"], length)
-        prog = torch.where(first, info["progress_frac"], prog)
-        finished |= info["done"]
-        if t % 25 == 0 and bool(finished.all()):
+        ep.record(info)
+        if t % 25 == 0 and bool(ep.finished.all()):
             break
-    lv = pool.level.cpu().numpy()
-    s, f, ln, pr = (x.cpu().numpy() for x in (success, fell, length, prog))
-    per_level = {}
-    for L in sorted(set(lv.tolist())):
-        m = lv == L
-        per_level[int(L)] = {"success": float(s[m].mean()), "fell": float(f[m].mean()), "progress": float(pr[m].mean()),
-                             "ticks_success": float(ln[m & s].mean()) if (m & s).any() else None, "n": int(m.sum())}
-    return {"success": float(s.mean()), "per_level": per_level,
-            "per_course": {"success": s.tolist(), "fell": f.tolist(), "ticks": ln.tolist(), "progress": pr.tolist()},
+    return {**ep.results(pool.level),
             "decisions": decisions.cpu(), "slot_ticks": ticks.cpu()}
-
-
-def merge_levels(parts: list[dict]) -> dict:
-    """Per-level rows of several batches as one (as ``parkour.train.evaluate_course_batches`` merges them)."""
-    out = {}
-    for L in sorted({L for p in parts for L in p}):
-        rows = [p[L] for p in parts if L in p]
-        n = sum(r["n"] for r in rows)
-        row = {key: sum(r[key] * r["n"] for r in rows) / n for key in ("success", "fell", "progress")}
-        won = sum(r["n"] * r["success"] for r in rows if r.get("ticks_success") is not None)
-        row["ticks_success"] = (sum(r["ticks_success"] * r["n"] * r["success"] for r in rows
-                                    if r.get("ticks_success") is not None) / won) if won else None
-        row["n"] = n
-        out[L] = row
-    return out
 
 
 def validate(gate: Gate | None, experts: Experts, sets: dict, device, batch_size: int = 600, stall_ticks: int = 200,
@@ -592,7 +560,7 @@ def validate(gate: Gate | None, experts: Experts, sets: dict, device, batch_size
         usage[g] = {"decisions": {s: float(v) / max(1, int(dec.sum())) for s, v in zip(names, dec.tolist())},
                     "ticks": {s: float(v) / max(1, int(tic.sum())) for s, v in zip(names, tic.tolist())},
                     "n_decisions": int(dec.sum()), "n_ticks": int(tic.sum())}
-    levels = {part: merge_levels(rows) for part, rows in per_level.items()}
+    levels = {part: T.merge_levels(rows) for part, rows in per_level.items()}
     groups = T.group_scores(*levels.values())
     groups = {g: groups[g] for g in T.GROUP_ORDER if g in groups}
     return {"success": T.macro_score(groups), "groups": groups, "counts": counts, "usage": usage, "per_level": levels,
@@ -1165,25 +1133,8 @@ def _train(cfg: GateConfig) -> Path:
 # Command line --------------------------------------------------------------------------------------------------
 
 def parse_train(argv=None) -> GateConfig:
-    ap = argparse.ArgumentParser(prog="python -m parkour.gate train", description="PPO training of the skill gate.")
-    base = GateConfig()
-    for f in dataclasses.fields(GateConfig):
-        if f.name in ("reward", "hidden"):
-            continue
-        v = getattr(base, f.name)
-        flag = "--" + f.name.replace("_", "-")
-        if isinstance(v, bool):
-            ap.add_argument(flag, action=argparse.BooleanOptionalAction, default=v)
-        else:
-            ap.add_argument(flag, type=type(v), default=v)
-    for f in dataclasses.fields(RewardConfig):
-        ap.add_argument("--reward-" + f.name, type=float, default=getattr(RewardConfig(), f.name))
-    ap.add_argument("--hidden", type=str, default=",".join(map(str, base.hidden)))
-    a = ap.parse_args(argv)
-    kw = {f.name: getattr(a, f.name) for f in dataclasses.fields(GateConfig) if f.name not in ("reward", "hidden")}
-    kw["reward"] = RewardConfig(**{f.name: getattr(a, "reward_" + f.name) for f in dataclasses.fields(RewardConfig)})
-    kw["hidden"] = tuple(int(x) for x in a.hidden.split(",") if x)
-    return GateConfig(**kw)
+    return T.parse_config(GateConfig, argv, optional_bools=True, prog="python -m parkour.gate train",
+                          description="PPO training of the skill gate.")
 
 
 def run_folder(checkpoint_path) -> Path | None:
@@ -1214,7 +1165,7 @@ def evaluate_cmd(argv=None) -> dict:
     ap.add_argument("--swap", action="store_true")
     ap.add_argument("--skills", default="", help="groups (default: the measurement's basic,advanced,extra; the ice "
                                                  "group comes with them)")
-    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--device", default=default_device())
     ap.add_argument("--batch-size", type=int, default=MEASUREMENT["batch_size"])
     ap.add_argument("--stall-ticks", type=int, default=MEASUREMENT["stall_ticks"])
     ap.add_argument("--out", default="", help="also write the result (with every course's outcome) to this file "

@@ -27,7 +27,7 @@ from pathlib import Path
 import torch
 
 from . import train as T
-from .live import load_model
+from .model import default_device, load_model
 from .paths import ROOT
 
 PER_LEVEL = {"validation": 100, "test": 200}  # as TrainConfig's val_per_level and eval_per_level
@@ -143,7 +143,7 @@ def main(argv=None):
     m.add_argument("--parts", default="standard,obstacles", help="the course sets to play: standard, obstacles or both")
     m.add_argument("--part", default="", help="K/N: only every N-th candidate, starting at the K-th")
     m.add_argument("--out", default="")
-    m.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    m.add_argument("--device", default=default_device())
     m.add_argument("--batch-size", type=int, default=600)
     m.add_argument("--stall-ticks", type=int, default=200)
     c = sub.add_parser("choose")

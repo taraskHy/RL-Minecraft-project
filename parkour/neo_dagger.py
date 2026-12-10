@@ -43,9 +43,9 @@ import torch
 
 from . import courses as C
 from . import physics
-from .env import (OBS_DIM, OBS_DIM_WATER, YAW_STEPS_DEG, CoursePool, EnvConfig, Observer, ParkourEnv, on_obstacle,
-                  standing_on)
-from .live import load_model
+from .env import (ACTION_HEADS, OBS_DIM, OBS_DIM_WATER, CoursePool, EnvConfig, Observer, ParkourEnv, act_tick,
+                  on_obstacle, standing_on)
+from .model import default_device, load_model
 from .train import course_hash, held_out_courses
 
 HORIZON = 32
@@ -131,7 +131,7 @@ def state_of(arr: list[dict], device) -> physics.PlayerState:
                                t("collided_v", torch.bool))
 
 
-HEADS = ("move", "strafe", "jump", "sprint", "yaw")
+HEADS = ACTION_HEADS
 
 
 def policy_prior(model, pool: CoursePool, arrivals: list[dict], device) -> dict:
@@ -141,7 +141,6 @@ def policy_prior(model, pool: CoursePool, arrivals: list[dict], device) -> dict:
     cidx = torch.tensor([a["course"] for a in arrivals], device=device)
     cp = torch.tensor([a["cp"] for a in arrivals], device=device)
     last = torch.tensor([a["last_action"] for a in arrivals], device=device)
-    steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
     probs = {k: [] for k in HEADS}
     with torch.no_grad():
         for t in range(HORIZON):
@@ -152,12 +151,24 @@ def policy_prior(model, pool: CoursePool, arrivals: list[dict], device) -> dict:
                 probs[k].append(torch.softmax(lg.float(), -1))
                 acts.append(lg.argmax(-1))
             a = torch.stack(acts, -1)
-            y = s.yaw + steps[a[:, 4]]
-            s.yaw = torch.remainder(y + math.pi, 2 * math.pi) - math.pi
-            s = physics.simulate(pool.world, cidx, s, torch.stack((a[:, 0] == 2, a[:, 0] == 0, a[:, 1] == 0, a[:, 1] == 2,
-                                                                    a[:, 2] == 1, a[:, 3] == 1), -1))
+            s = act_tick(pool.world, cidx, s, a)
             last = a
     return {k: torch.stack(v, 1) for k, v in probs.items()}
+
+
+def start_distribution(A: int, T: int, device, prior: dict | None = None, weight: float = 0.0) -> dict:
+    """The search's first action distribution, (A, T, K) per head: mostly forward with sprint, the yaw near 0;
+    mixed with a policy ``prior`` (``policy_prior``) at ``weight``."""
+    p = {"move": torch.tensor([0.05, 0.15, 0.8], device=device).repeat(A, T, 1),
+         "strafe": torch.full((A, T, 3), 1 / 3, device=device),
+         "jump": torch.tensor([0.7, 0.3], device=device).repeat(A, T, 1),
+         "sprint": torch.tensor([0.2, 0.8], device=device).repeat(A, T, 1),
+         "yaw": torch.tensor([0.05, 0.1, 0.15, 0.4, 0.15, 0.1, 0.05], device=device).repeat(A, T, 1)}
+    if prior is not None and weight > 0:
+        for key in p:
+            p[key] = (weight * prior[key] + (1 - weight) * p[key]).clamp(min=0.01)
+            p[key] = p[key] / p[key].sum(-1, keepdim=True)
+    return p
 
 
 def search(pool: CoursePool, arrivals: list[dict], device, samples: int, iterations: int, keep: int, seed: int,
@@ -170,19 +181,9 @@ def search(pool: CoursePool, arrivals: list[dict], device, samples: int, iterati
     target = torch.tensor([a["cp"] + 1 for a in arrivals], device=device).repeat_interleave(S)
     tops = pool.top[cidx, target - 1].minimum(pool.top[cidx, target])
     goal = pool.centre[cidx, target]
-    steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
     init = state_of(arrivals, device)
     rep = lambda x: x.repeat_interleave(S, dim=0)  # noqa: E731
-    p = {"move": torch.tensor([0.05, 0.15, 0.8], device=device).repeat(A, T, 1),
-         "strafe": torch.full((A, T, 3), 1 / 3, device=device),
-         "jump": torch.tensor([0.7, 0.3], device=device).repeat(A, T, 1),
-         "sprint": torch.tensor([0.2, 0.8], device=device).repeat(A, T, 1),
-         "yaw": torch.tensor([0.05, 0.1, 0.15, 0.4, 0.15, 0.1, 0.05], device=device).repeat(A, T, 1)}
-    if prior is not None and prior_weight > 0:
-        for key in p:
-            p[key] = prior_weight * prior[key] + (1 - prior_weight) * p[key]
-            p[key] = p[key].clamp(min=0.01)
-            p[key] = p[key] / p[key].sum(-1, keepdim=True)
+    p = start_distribution(A, T, device, prior, prior_weight)
     found = [[] for _ in range(A)]
     seen = [set() for _ in range(A)]
     k_elite = max(1, int(S * ELITE))
@@ -199,12 +200,7 @@ def search(pool: CoursePool, arrivals: list[dict], device, samples: int, iterati
         land_tick = torch.full((n,), T, dtype=torch.int64, device=device)
         closest = torch.full((n,), 1e9, dtype=torch.float64, device=device)
         for t in range(T):
-            y = s.yaw + steps[acts["yaw"][:, t]]
-            s.yaw = torch.remainder(y + math.pi, 2 * math.pi) - math.pi
-            m = acts["move"][:, t]
-            ctrl = torch.stack((m == 2, m == 0, acts["strafe"][:, t] == 0, acts["strafe"][:, t] == 2,
-                                acts["jump"][:, t] == 1, acts["sprint"][:, t] == 1), -1)
-            s = physics.simulate(pool.world, cidx, s, ctrl)
+            s = act_tick(pool.world, cidx, s, torch.stack([acts[k][:, t] for k in HEADS], -1))
             if pool.world.water is None:
                 alive &= ~on_obstacle(pool, s, cidx) & (s.pos[:, 1] > tops - 1.0)
             else:  # (as neo_assist.search: in water neither the fall line nor an obstacle)
@@ -274,7 +270,6 @@ def _rollout(model, pool, arrivals, idx, given, fixed, device):
     last = torch.tensor([a["last_action"] for a in arr], device=device)
     target, touch, tops = _targets(pool, arr, cidx, cp, device)
     touched = touch < 0
-    steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
     n, T = given.shape[0], given.shape[1]
     played = torch.zeros_like(given)
     alive = torch.ones(n, dtype=torch.bool, device=device)
@@ -287,10 +282,7 @@ def _rollout(model, pool, arrivals, idx, given, fixed, device):
             a = torch.where(fixed[:, t], given[:, t], own)
             a = torch.where(landed[:, None], torch.zeros_like(a), a)
             played[:, t] = a
-            y = s.yaw + steps[a[:, 4]]
-            s.yaw = torch.remainder(y + math.pi, 2 * math.pi) - math.pi
-            s = physics.simulate(pool.world, cidx, s, torch.stack((a[:, 0] == 2, a[:, 0] == 0, a[:, 1] == 0, a[:, 1] == 2,
-                                                                    a[:, 2] == 1, a[:, 3] == 1), -1))
+            s = act_tick(pool.world, cidx, s, a)
             if pool.world.water is None:
                 alive &= ~on_obstacle(pool, s, cidx) & (s.pos[:, 1] > tops - 1.0)
             else:  # (as neo_assist.search: in water neither the fall line nor an obstacle)
@@ -353,7 +345,6 @@ def pairs(pool: CoursePool, arrivals: list[dict], found: list, device, water: bo
     lens = torch.tensor([len(f) for _, f in seqs], device=device)
     for j, (_, f) in enumerate(seqs):
         acts[j, :len(f)] = torch.as_tensor(f, device=device)
-    steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
     obs_all, act_all = [], []
     for t in range(T):
         m = lens > t
@@ -361,10 +352,7 @@ def pairs(pool: CoursePool, arrivals: list[dict], found: list, device, water: bo
         obs_all.append(o[m].cpu())
         act_all.append(acts[m, t].cpu())
         a = acts[:, t]
-        y = s.yaw + steps[a[:, 4]]
-        s.yaw = torch.remainder(y + math.pi, 2 * math.pi) - math.pi
-        s = physics.simulate(pool.world, cidx, s, torch.stack((a[:, 0] == 2, a[:, 0] == 0, a[:, 1] == 0, a[:, 1] == 2,
-                                                                a[:, 2] == 1, a[:, 3] == 1), -1))
+        s = act_tick(pool.world, cidx, s, a)
         cp, _ = _advance(pool, s, cidx, cp, target)  # (a plan past the next platform: the slots move on with it)
         last = a
     return torch.cat(obs_all), torch.cat(act_all)
@@ -385,7 +373,7 @@ def main(argv=None):
     ap.add_argument("--expert", choices=("cem", "assist"), default="cem",
                     help="assist: parkour.neo_assist's search (same method; finished states drop out, so faster)")
     a = ap.parse_args(argv)
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    dev = default_device()
     t0 = time.time()
     model = load_model(Path(a.checkpoint), dev)
     courses = training_neo_courses(a.courses, a.seed)

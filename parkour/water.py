@@ -146,31 +146,13 @@ def water_course(rng: np.random.Generator, basic: list[list[C.JumpSpec]], pieces
     """A course of ``n_specs`` jumps whose jumps at the positions of ``pieces`` (position -> ``WaterSpec``) are
     water pieces and the others ordinary jumps of ``basic`` (as ``parkour.slime.generate_fixed`` draws them).
     None if a jump does not fit in 30 attempts."""
-    gx, gy, gz = grid
-    s = int(rng.choice([1, 2, 3], p=[0.4, 0.3, 0.3]))
-    heading = int(rng.integers(4))
-    hx, hz = C.HEADINGS[heading]
-    y0 = int(rng.integers(16, gy - 8))  # high enough for a drop into a deep pool
-    if hx > 0:
-        x0 = int(rng.integers(3, 10))
-    elif hx < 0:
-        x0 = int(rng.integers(gx - 10 - s, gx - 3 - s))
-    else:
-        x0 = int(rng.integers(8, gx - 8 - s))
-    if hz > 0:
-        z0 = int(rng.integers(3, 10))
-    elif hz < 0:
-        z0 = int(rng.integers(gz - 10 - s, gz - 3 - s))
-    else:
-        z0 = int(rng.integers(8, gz - 8 - s))
-    platforms = [np.array([x0, x0 + s - 1, z0, z0 + s - 1, y0], dtype=np.int64)]
+    heading, platforms = C._start(rng, grid, int(rng.choice([1, 2, 3], p=[0.4, 0.3, 0.3])), y_range=(16, 8))  # (high
+    # enough for a drop into a deep pool)
     specs, extras, water = [], [], []
     for j in range(n_specs):
         placed = False
         for attempt in range(30):
-            h = heading
-            if rng.random() < turn_prob or attempt >= 15:
-                h = (heading + int(rng.choice([1, 3]))) % 4
+            h = C._turn(rng, heading, turn_prob, attempt)
             if j in pieces:
                 new, cells, wcells = water_piece(platforms[-1], h, pieces[j])
                 # The exit as any platform (older obstacles out of its way), the basin clear of older platforms
@@ -209,11 +191,7 @@ def water_course(rng: np.random.Generator, basic: list[list[C.JumpSpec]], pieces
                  water=np.array(water, dtype=np.int64).reshape(-1, 4))
     if len(c.extra) > C.MAX_EXTRA:
         return None
-    centres = c.centers()
-    c.spawn = centres[0].copy()
-    d = centres[1] - centres[0]
-    c.spawn_yaw = float(math.atan2(-d[0], -d[2]) + rng.uniform(-yaw_noise, yaw_noise))
-    return c
+    return C.face_next(c, rng, yaw_noise)
 
 
 WATER_VALIDATION_FAMILY = 100  # the water sets (HANDOFF.md section 3, 1 Nov); 96 and 99 are only tests' streams

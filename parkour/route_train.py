@@ -34,7 +34,7 @@ import torch
 
 from . import courses as C
 from .env import CoursePool, EnvConfig, ParkourEnv
-from .live import load_model
+from .model import load_model
 from .planner import PlannerConfig
 from .route_env import RouteConfig, RouteRunner, RouteTables, evaluate_routed, next_on_course
 from .route_policy import RoutePolicy

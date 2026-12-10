@@ -557,25 +557,7 @@ def generate(rng: np.random.Generator, levels: list[list[JumpSpec]], level: int,
     platform after the start is ice with that chance (drawn last, so the
     layout is the one the same random numbers give without ice).
     """
-    gx, gy, gz = grid
-    s = start_size or int(rng.choice([1, 2, 3], p=[0.4, 0.3, 0.3]))
-    heading = int(rng.integers(4))
-    hx, hz = HEADINGS[heading]
-    # Start near the side opposite the heading so the course has room to run.
-    y0 = int(rng.integers(10, gy - 14))
-    if hx > 0:
-        x0 = int(rng.integers(3, 10))
-    elif hx < 0:
-        x0 = int(rng.integers(gx - 10 - s, gx - 3 - s))
-    else:
-        x0 = int(rng.integers(8, gx - 8 - s))
-    if hz > 0:
-        z0 = int(rng.integers(3, 10))
-    elif hz < 0:
-        z0 = int(rng.integers(gz - 10 - s, gz - 3 - s))
-    else:
-        z0 = int(rng.integers(8, gz - 8 - s))
-    platforms = [np.array([x0, x0 + s - 1, z0, z0 + s - 1, y0], dtype=np.int64)]
+    heading, platforms = _start(rng, grid, start_size or int(rng.choice([1, 2, 3], p=[0.4, 0.3, 0.3])))
     specs = []
     extras: list = []
     ice_runways: list = []
@@ -591,9 +573,7 @@ def generate(rng: np.random.Generator, levels: list[list[JumpSpec]], level: int,
         for attempt in range(30):
             lv = level if (rng.random() < 0.5 or level == 0) else int(rng.integers(0, level))
             spec = levels[lv][int(rng.integers(len(levels[lv])))]
-            h = heading
-            if rng.random() < turn_prob or attempt >= 15:
-                h = (heading + int(rng.choice([1, 3]))) % 4
+            h = _turn(rng, heading, turn_prob, attempt)
             if spec.neo or spec.runway or spec.block or spec.bounce or spec.ladder:
                 if len(platforms) + 1 + (1 if spec.runway else 0) + (1 if spec.block or spec.bounce else 0) > MAX_PLATFORMS:
                     continue
@@ -645,11 +625,7 @@ def generate(rng: np.random.Generator, levels: list[list[JumpSpec]], level: int,
     c = Course(plats, np.zeros(3), 0.0, level=level, seed=seed, specs=specs,
                extra=np.array(extras, dtype=np.int64).reshape(-1, 3), ice=ice_runways, shapes=shaped, slime=pads,
                ladders=np.array(ladder_cells, dtype=np.int64).reshape(-1, 4))
-    centres = c.centers()
-    c.spawn = centres[0].copy()
-    d = centres[1] - centres[0]
-    yaw_to = math.atan2(-d[0], -d[2])  # Mineflayer yaw that faces direction d
-    c.spawn_yaw = float(yaw_to + rng.uniform(-yaw_noise, yaw_noise))
+    face_next(c, rng, yaw_noise)
     if ice_prob > 0:
         c.ice = sorted(set(c.ice) | {k for k in range(1, c.n) if rng.random() < ice_prob})
     return c
@@ -658,139 +634,114 @@ def generate(rng: np.random.Generator, levels: list[list[JumpSpec]], level: int,
 def generate_single_neo(rng: np.random.Generator, basic: list[list[JumpSpec]], neo: JumpSpec, position: int,
                         n_jumps: int = 10, grid=GRID, turn_prob: float = 0.25, yaw_noise: float = math.radians(60),
                         level: int = 0, seed: int = 0) -> Course | None:
-    """One course of ``n_jumps`` jumps whose jump ``position`` is the neo ``neo`` and all others ordinary
-    jumps from ``basic`` (plain jump levels, 0-5; opt-in: the single-neo sets of ``parkour.neo_assist``).
-
-    Start, turns, fit and spawn follow ``generate``; the start is 1x1 when the neo is the first jump (a neo
-    follows only a takeoff one block wide, ``_place`` without ``wide_neo``). An ordinary jump draws a level of
-    ``basic`` uniformly, then one of its specs, and is placed as ``generate`` places one. None if a jump does
-    not fit in 30 attempts. ``level`` and ``seed`` are only recorded on the course.
-    """
+    """A course of ``n_jumps`` jumps whose jump ``position`` is the neo ``neo`` and the others ordinary jumps of
+    ``basic`` (the single-neo sets of ``parkour.neo_assist``): ``generate_neos`` with one neo."""
     assert neo.neo and 0 <= position < n_jumps < MAX_PLATFORMS
-    gx, gy, gz = grid
-    s = 1 if position == 0 else int(rng.choice([1, 2, 3], p=[0.4, 0.3, 0.3]))
-    heading = int(rng.integers(4))
-    hx, hz = HEADINGS[heading]
-    y0 = int(rng.integers(10, gy - 14))
-    if hx > 0:
-        x0 = int(rng.integers(3, 10))
-    elif hx < 0:
-        x0 = int(rng.integers(gx - 10 - s, gx - 3 - s))
-    else:
-        x0 = int(rng.integers(8, gx - 8 - s))
-    if hz > 0:
-        z0 = int(rng.integers(3, 10))
-    elif hz < 0:
-        z0 = int(rng.integers(gz - 10 - s, gz - 3 - s))
-    else:
-        z0 = int(rng.integers(8, gz - 8 - s))
-    platforms = [np.array([x0, x0 + s - 1, z0, z0 + s - 1, y0], dtype=np.int64)]
-    specs = []
-    extras: list = []
-    for j in range(n_jumps):
-        placed = False
-        for attempt in range(30):
-            if j == position:
-                spec = neo
-            else:
-                lv = int(rng.integers(len(basic)))
-                spec = basic[lv][int(rng.integers(len(basic[lv])))]
-            h = heading
-            if rng.random() < turn_prob or attempt >= 15:
-                h = (heading + int(rng.choice([1, 3]))) % 4
-            if j == position:
-                placed_parts = _place(platforms, extras, h, spec, grid)
-                if placed_parts is None:
-                    continue
-                platforms.extend(placed_parts[0])
-                extras.extend(placed_parts[1])
-            else:
-                new = _platform_after(platforms[-1], h, spec)
-                if not _fits(new, platforms, grid, extras=extras):
-                    continue
-                platforms.append(new)
-            specs.append(spec)
-            heading = h
-            placed = True
-            break
-        if not placed:
-            return None
-    c = Course(np.stack(platforms), np.zeros(3), 0.0, level=level, seed=seed, specs=specs,
-               extra=np.array(extras, dtype=np.int64).reshape(-1, 3))
-    centres = c.centers()
-    c.spawn = centres[0].copy()
-    d = centres[1] - centres[0]
-    yaw_to = math.atan2(-d[0], -d[2])  # Mineflayer yaw that faces direction d
-    c.spawn_yaw = float(yaw_to + rng.uniform(-yaw_noise, yaw_noise))
-    return c
+    return generate_fixed(rng, basic, {position: neo}, n_jumps, grid, turn_prob, yaw_noise, level, seed)
 
 
 def generate_neos(rng: np.random.Generator, basic: list[list[JumpSpec]], neos: dict, n_jumps: int = 10, grid=GRID,
                   turn_prob: float = 0.25, yaw_noise: float = math.radians(60), level: int = 0,
                   seed: int = 0) -> Course | None:
-    """``generate_single_neo`` with a neo at each position of ``neos`` (position -> neo spec; opt-in: the two-neo
-    sets of ``parkour.neo_assist``). With one neo it draws the same course from the same stream;
-    ``generate_single_neo`` stays as it is, since the pinned single-neo sets are its draws.
-
-    Each neo is placed by ``_place`` (a takeoff one block wide; its wall clear of the platforms and of the jump
-    onto its takeoff); a later wall is not checked against the corridors of jumps before that one, nor against
-    the other walls (``neo_assist.two_neo_ok`` checks the finished course)."""
+    """A course with a neo at each position of ``neos`` (position -> neo spec; the two-neo sets of
+    ``parkour.neo_assist``). A later neo's wall is not checked against the earlier jumps' corridors nor the other
+    walls (``neo_assist.two_neo_ok`` checks the finished course)."""
     assert neos and all(neos[j].neo for j in neos) and min(neos) >= 0 and max(neos) < n_jumps < MAX_PLATFORMS
-    gx, gy, gz = grid
-    s = 1 if 0 in neos else int(rng.choice([1, 2, 3], p=[0.4, 0.3, 0.3]))
-    heading = int(rng.integers(4))
-    hx, hz = HEADINGS[heading]
-    y0 = int(rng.integers(10, gy - 14))
-    if hx > 0:
-        x0 = int(rng.integers(3, 10))
-    elif hx < 0:
-        x0 = int(rng.integers(gx - 10 - s, gx - 3 - s))
-    else:
-        x0 = int(rng.integers(8, gx - 8 - s))
-    if hz > 0:
-        z0 = int(rng.integers(3, 10))
-    elif hz < 0:
-        z0 = int(rng.integers(gz - 10 - s, gz - 3 - s))
-    else:
-        z0 = int(rng.integers(8, gz - 8 - s))
-    platforms = [np.array([x0, x0 + s - 1, z0, z0 + s - 1, y0], dtype=np.int64)]
-    specs = []
-    extras: list = []
-    for j in range(n_jumps):
+    return generate_fixed(rng, basic, neos, n_jumps, grid, turn_prob, yaw_noise, level, seed)
+
+
+def generate_fixed(rng: np.random.Generator, basic: list[list[JumpSpec]], fixed: dict, n_specs: int = 8,
+                   grid=GRID, turn_prob: float = 0.25, yaw_noise: float = math.radians(60), level: int = 0,
+                   seed: int = 0) -> Course | None:
+    """A course of ``n_specs`` jumps whose spec at each position of ``fixed`` is that special spec (neo, slime
+    bounce, shaped block, ladder), placed by ``_place``, and the others ordinary jumps: a uniform level of
+    ``basic``, then one of its specs. The start is 1x1 when a neo is the first jump. Start, turns and spawn follow
+    ``generate``. None if a jump does not fit in 30 attempts."""
+    assert fixed and min(fixed) >= 0 and max(fixed) < n_specs
+    if any(sp.runway or sp.ice for sp in fixed.values()):  # (run-ups add a runway platform; generate places them)
+        raise ValueError("generate_fixed places no run-up jumps")
+    s = 1 if 0 in fixed and fixed[0].neo else int(rng.choice([1, 2, 3], p=[0.4, 0.3, 0.3]))
+    heading, platforms = _start(rng, grid, s)
+    specs, extras, shaped, pads, ladders = [], [], {}, [], []
+    for j in range(n_specs):
         placed = False
         for attempt in range(30):
-            if j in neos:
-                spec = neos[j]
+            if j in fixed:
+                spec = fixed[j]
             else:
                 lv = int(rng.integers(len(basic)))
                 spec = basic[lv][int(rng.integers(len(basic[lv])))]
-            h = heading
-            if rng.random() < turn_prob or attempt >= 15:
-                h = (heading + int(rng.choice([1, 3]))) % 4
-            if j in neos:
-                placed_parts = _place(platforms, extras, h, spec, grid)
-                if placed_parts is None:
+            h = _turn(rng, heading, turn_prob, attempt)
+            if j in fixed:
+                if len(platforms) + 1 + (1 if spec.block or spec.bounce else 0) > MAX_PLATFORMS:
+                    return None
+                parts = _place(platforms, extras, h, spec, grid)
+                if parts is None:
                     continue
-                platforms.extend(placed_parts[0])
-                extras.extend(placed_parts[1])
+                if spec.ladder:
+                    ladders.extend(parts[2])
+                if spec.block:
+                    shaped[len(platforms)] = spec.block
+                if spec.bounce:
+                    pads.append(len(platforms))
+                platforms.extend(parts[0])
+                extras.extend(parts[1])
+                specs.append(spec)
+                if spec.block:
+                    specs.append(exit_spec(spec.block))
+                if spec.bounce:
+                    specs.append(bounce_exit(spec))
             else:
                 new = _platform_after(platforms[-1], h, spec)
                 if not _fits(new, platforms, grid, extras=extras):
                     continue
                 platforms.append(new)
-            specs.append(spec)
+                specs.append(spec)
             heading = h
             placed = True
             break
         if not placed:
             return None
     c = Course(np.stack(platforms), np.zeros(3), 0.0, level=level, seed=seed, specs=specs,
-               extra=np.array(extras, dtype=np.int64).reshape(-1, 3))
+               extra=np.array(extras, dtype=np.int64).reshape(-1, 3), shapes=shaped, slime=pads,
+               ladders=np.array(ladders, dtype=np.int64).reshape(-1, 4))
+    return face_next(c, rng, yaw_noise)
+
+
+def _start(rng: np.random.Generator, grid, s: int, y_range=(10, 14)) -> tuple[int, list]:
+    """A random heading and an s x s start platform near the side opposite it, so the course has room to run.
+    Its height is drawn from [y_range[0], grid height - y_range[1])."""
+    gx, gy, gz = grid
+    heading = int(rng.integers(4))
+    hx, hz = HEADINGS[heading]
+    y0 = int(rng.integers(y_range[0], gy - y_range[1]))
+
+    def coord(h, g):
+        if h > 0:
+            return int(rng.integers(3, 10))
+        if h < 0:
+            return int(rng.integers(g - 10 - s, g - 3 - s))
+        return int(rng.integers(8, g - 8 - s))
+    x0 = coord(hx, gx)
+    z0 = coord(hz, gz)
+    return heading, [np.array([x0, x0 + s - 1, z0, z0 + s - 1, y0], dtype=np.int64)]
+
+
+def _turn(rng: np.random.Generator, heading: int, turn_prob: float, attempt: int) -> int:
+    """The next jump's heading: a left or right turn with chance ``turn_prob`` (always after 15 failed attempts)."""
+    if rng.random() < turn_prob or attempt >= 15:
+        return (heading + int(rng.choice([1, 3]))) % 4
+    return heading
+
+
+def face_next(c: Course, rng: np.random.Generator | None = None, yaw_noise: float = 0.0) -> Course:
+    """Spawn ``c``'s player on its first platform's centre, facing the second (plus a uniform yaw noise of
+    +-``yaw_noise`` when ``rng`` is given)."""
     centres = c.centers()
     c.spawn = centres[0].copy()
     d = centres[1] - centres[0]
-    yaw_to = math.atan2(-d[0], -d[2])  # Mineflayer yaw that faces direction d
-    c.spawn_yaw = float(yaw_to + rng.uniform(-yaw_noise, yaw_noise))
+    yaw = math.atan2(-d[0], -d[2])  # Mineflayer yaw that faces direction d
+    c.spawn_yaw = float(yaw + rng.uniform(-yaw_noise, yaw_noise)) if rng is not None else float(yaw)
     return c
 
 
@@ -849,11 +800,7 @@ def single_jump(spec: JumpSpec, takeoff: tuple = (1, 1), grid=(24, 16, 24), head
     c = Course(plats, np.zeros(3), 0.0, specs=[spec], extra=np.array(extra, dtype=np.int64).reshape(-1, 3),
                ice=[0] if spec.ice else [], shapes={1: spec.block} if spec.block else {}, slime=[1] if spec.bounce else [],
                ladders=np.array(ladders, dtype=np.int64).reshape(-1, 4))
-    centres = c.centers()
-    c.spawn = centres[0].copy()
-    d = centres[1] - centres[0]
-    c.spawn_yaw = float(math.atan2(-d[0], -d[2]))
-    return c
+    return face_next(c)
 
 
 def from_specs(steps: list, start=(4, 12, 30), start_size: int = 3, heading: int = 0, name: str = "") -> Course:
@@ -889,11 +836,7 @@ def from_specs(steps: list, start=(4, 12, 30), start_size: int = 3, heading: int
     c = Course(np.stack(platforms), np.zeros(3), 0.0, level=0, specs=[s for s, _ in steps], name=name,
                extra=np.array(extras, dtype=np.int64).reshape(-1, 3), ice=ice, shapes=shaped, slime=pads,
                ladders=np.array(ladder_cells, dtype=np.int64).reshape(-1, 4))
-    centres = c.centers()
-    c.spawn = centres[0].copy()
-    d = centres[1] - centres[0]
-    c.spawn_yaw = float(math.atan2(-d[0], -d[2]))
-    return c
+    return face_next(c)
 
 
 def path_remaining(course: Course) -> np.ndarray:

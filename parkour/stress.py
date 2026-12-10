@@ -22,11 +22,10 @@ import math
 from pathlib import Path
 
 import numpy as np
-import torch
 
 from . import courses as C
 from .env import CoursePool
-from .live import load_model
+from .model import default_device, load_model
 from .train import evaluate
 
 CONDITIONS = {
@@ -62,7 +61,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--per-level", type=int, default=100)
     a = ap.parse_args(argv)
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    dev = default_device()
     model = load_model(Path(a.checkpoint), dev)
     levels = C.load_levels()
     res = {"checkpoint": str(a.checkpoint), "per_level": a.per_level, "conditions": {}}

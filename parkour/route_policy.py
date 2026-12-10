@@ -103,3 +103,8 @@ def load_router(path, device) -> RoutePolicy:
     net.load_state_dict(ck["model"])
     net.eval()
     return net
+
+
+def router_fill(path) -> str:
+    """How a saved route policy fills the slots after its choice (its config's "fill", default "greedy")."""
+    return torch.load(path, map_location="cpu", weights_only=False)["config"].get("fill", "greedy")

@@ -24,7 +24,6 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
-import math
 import subprocess
 import sys
 import time
@@ -35,10 +34,10 @@ import torch
 
 from . import courses as C
 from . import physics
-from .env import YAW_STEPS_DEG, CoursePool, action_to_controls
-from .model import ActorCritic
+from .env import CoursePool, act_tick
 from .paths import BRIDGE, NODE, ROOT
 from .train import evaluate, held_out_courses, obstacle_courses
+from .model import default_device, load_model  # (scripts and tests import load_model from here)
 
 SETTLE_TICKS = 10
 
@@ -56,24 +55,10 @@ def pick_courses(per_level: int, n_jumps: int = 10, pool_per_level: int = 200, o
     return out
 
 
-def load_model(checkpoint: Path, device) -> ActorCritic:
-    """Load a checkpoint into an ``ActorCritic`` in eval mode, with the network size and hidden parts it was
-    trained with.
-    """
-    ck = torch.load(checkpoint, map_location=device, weights_only=False)
-    hidden = tuple(ck["config"].get("hidden", (512, 256, 128)))
-    parts = tuple(p for p in ck["config"].get("hide", "").split(",") if p)
-    model = ActorCritic(obs_dim=ck["model"]["norm.mean"].shape[0], hidden=hidden, hidden_parts=parts).to(device)
-    model.load_state_dict(ck["model"])
-    model.eval()
-    return model
-
-
 def replay(courses: list[C.Course], episodes: list[dict]) -> list[dict]:
     """Re-simulate recorded actions from each recorded start state."""
     out = []
     pool = CoursePool(courses, "cpu", C.GRID)
-    steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64) * (math.pi / 180)
     for ep in episodes:
         if not ep["actions"]:
             out.append({"max_pos_err": None, "ticks": 0})
@@ -92,8 +77,7 @@ def replay(courses: list[C.Course], episodes: list[dict]) -> list[dict]:
             if t >= len(traj):
                 break
             a = torch.tensor([a])
-            s.yaw = torch.remainder(s.yaw + steps[a[:, 4]] + math.pi, 2 * math.pi) - math.pi
-            s = physics.simulate(pool.world, course, s, action_to_controls(a))
+            s = act_tick(pool.world, course, s, a)
             err.append(float(np.abs(s.pos[0].numpy() - traj[t, :3]).max()))
         err = np.array(err)
         first = int(np.argmax(err > 1e-6)) if (err > 1e-6).any() else None
@@ -214,7 +198,7 @@ def main(argv=None):
             else:
                 d["skill_cps"] = skill_cps(c)  # where the bots' neo skill acts (bridge/policy.js Episode)
     (out / "courses.json").write_text(json.dumps({"courses": course_json}))
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    dev = default_device()
     model = load_model(Path(a.checkpoint).resolve(), dev)
     model.export(out / "policy.json", {"checkpoint": str(a.checkpoint)})
     episodes_path = out / "episodes.jsonl"
@@ -228,18 +212,18 @@ def main(argv=None):
     if assist_cfg is not None:
         assist_args = ["--assist", json.dumps(dataclasses.asdict(assist_cfg)), "--assist-python", sys.executable,
                        "--assist-checkpoint", str(Path(a.checkpoint).resolve()), "--assist-root", str(ROOT),
-                       "--assist-device", "cuda" if torch.cuda.is_available() else "cpu"]
+                       "--assist-device", default_device()]
     planner_json = ""
     if a.planner:
         from .planner import PlannerConfig
         planner_cfg = PlannerConfig(**json.loads(a.planner_config))
         planner_json = json.dumps(dataclasses.asdict(planner_cfg))
         if a.router:  # the bot's copy of the route policy (bridge/router.js)
-            from .route_policy import load_router
+            from .route_policy import load_router, router_fill
             router = load_router(Path(a.router), dev)
-            router_fill = a.router_fill or torch.load(a.router, map_location="cpu", weights_only=False)["config"].get("fill", "greedy")
+            fill_mode = a.router_fill or router_fill(a.router)
             router.export(out / "router.json", {"checkpoint": str(a.router)})
-            planner_json = json.dumps({**dataclasses.asdict(planner_cfg), "router": str(out / "router.json"), "fill": router_fill,
+            planner_json = json.dumps({**dataclasses.asdict(planner_cfg), "router": str(out / "router.json"), "fill": fill_mode,
                                        **({"blocked": a.router_blocked} if a.router_blocked != "drop" else {})})
     t0 = time.time()
     if a.offline:
@@ -271,7 +255,7 @@ def main(argv=None):
         from .route_train import router_choosers
         choose, fill = router_choosers(router, True)
         pc = evaluate_routed_neo(model, pool, RouteTables(pool), choose, fill, planner_cfg,
-                                 RouteConfig(fill=router_fill, blocked="plan"), assist_cfg, a.stall, settle=SETTLE_TICKS,
+                                 RouteConfig(fill=fill_mode, blocked="plan"), assist_cfg, a.stall, settle=SETTLE_TICKS,
                                  fall_rule=a.fall_rule)["per_course"]
         sim = {"success": [c["success"] for c in pc], "ticks": [c["ticks"] for c in pc]}
     elif a.router and skill_model is not None:  # the neo skill where the router's decisions hand it a neo's block
@@ -280,7 +264,7 @@ def main(argv=None):
         from .route_train import router_choosers
         choose, fill = router_choosers(router, True)
         pc = evaluate_routed_neo(model, pool, RouteTables(pool), choose, fill, planner_cfg,
-                                 RouteConfig(fill=router_fill, blocked="keep"), AssistConfig(enabled=False), a.stall,
+                                 RouteConfig(fill=fill_mode, blocked="keep"), AssistConfig(enabled=False), a.stall,
                                  settle=SETTLE_TICKS, fall_rule=a.fall_rule, skill=skill_model)["per_course"]
         sim = {"success": [c["success"] for c in pc], "ticks": [c["ticks"] for c in pc],
                "skill_at": [c["skill_at"] for c in pc]}
@@ -289,7 +273,7 @@ def main(argv=None):
         from .route_train import router_choosers
         choose, fill = router_choosers(router, True)
         sim = evaluate_routed(model, pool, RouteTables(pool), choose, fill, planner_cfg,
-                              RouteConfig(fill=router_fill, blocked=a.router_blocked), a.stall, settle=SETTLE_TICKS,
+                              RouteConfig(fill=fill_mode, blocked=a.router_blocked), a.stall, settle=SETTLE_TICKS,
                               fall_rule=a.fall_rule)["per_course"]
     elif a.planner:
         from .planner import evaluate_planned
@@ -330,7 +314,7 @@ def main(argv=None):
         "checkpoint": str(a.checkpoint), **({"skill": str(a.skill)} if a.skill else {}),
         **({"skill_blocks": a.skill_blocks} if a.skill_blocks != "neo" else {}),
         "courses": len(rows), "wall_seconds": round(wall, 1),
-        **({"router": str(a.router), "router_fill": router_fill} if a.router else {}),
+        **({"router": str(a.router), "router_fill": fill_mode} if a.router else {}),
         **({"router_blocked": a.router_blocked} if a.router and a.router_blocked != "drop" else {}),
         "success": sum(r["result"] == "success" for r in rows) / max(len(rows), 1),
         "sim_success_same_courses": sum(r["sim_success"] for r in rows) / max(len(rows), 1),

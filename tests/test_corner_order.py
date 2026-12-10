@@ -42,7 +42,7 @@ class CollisionOrder(unittest.TestCase):
         self.pool = CoursePool([corner_course()], "cpu", C.GRID)
 
     def step(self, arrival, larger_first):
-        s = NA._state_rows([arrival], "cpu")
+        s = NA.state_of([arrival], "cpu")
         a = torch.tensor([NO_KEYS])
         return physics.simulate(self.pool.world, torch.tensor([0]), s, action_to_controls(a), larger_first=larger_first)
 

@@ -47,27 +47,26 @@ import dataclasses
 import gzip
 import hashlib
 import json
+import sys
 import time
 from pathlib import Path
 
-import numpy as np
 import torch
 
 from . import courses as C
-from . import physics
-from .env import CoursePool, EnvConfig, ParkourEnv, standing_on
-from .live import load_model
-from .neo_assist import (AssistConfig, Rules, _arrival, brake_plan, config_meta, horizons, jump_kind, neo_done, plan_once,
-                         single_neo_courses, summarize, two_neo_courses)
+from .env import CoursePool, EnvConfig, FirstEpisode, ParkourEnv, standing_on
+from .model import default_device, load_model
+from .neo_assist import (SINGLE_FRESH_TEST_FAMILY, SINGLE_FRESH_TEST_FAMILY_2, SINGLE_FRESH_TEST_FAMILY_3,
+                         SINGLE_FRESH_TEST_FAMILY_4, SINGLE_TEST_FAMILY, SINGLE_VALIDATION_FAMILY, TWO_TEST_FAMILY,
+                         TWO_VALIDATION_FAMILY, AssistConfig, Rules, _arrival, brake_plan, config_meta, horizons,
+                         neo_course_rows, part_bounds, plan_once, single_neo_courses, summarize, two_neo_courses)
 from .neo_dagger import neo_takeoffs
 from .paths import ROOT
 from .planner import PlannerConfig
 from .route_env import RouteConfig, RouteRunner, RouteTables
+from .run_cache import run_parts
 from .train import (OBSTACLE_TEST_FAMILY, OBSTACLE_VALIDATION_FAMILY, TEST_SEED_FAMILY, VALIDATION_FAMILY,
                     held_out_courses)
-from .neo_assist import (SINGLE_FRESH_TEST_FAMILY, SINGLE_FRESH_TEST_FAMILY_2, SINGLE_FRESH_TEST_FAMILY_3,
-                         SINGLE_FRESH_TEST_FAMILY_4, SINGLE_TEST_FAMILY, SINGLE_VALIDATION_FAMILY, TWO_TEST_FAMILY,
-                         TWO_VALIDATION_FAMILY)
 
 K = C.MAX_PLATFORMS
 OUT_DIR = ROOT / "results" / "neo_routing"
@@ -132,12 +131,7 @@ def evaluate_routed_neo(jumper, pool: CoursePool, tables: RouteTables, choose=No
     env = ParkourEnv(pool, EnvConfig(num_envs=n, stall_ticks=stall_ticks, max_ticks=max_ticks, fall_rule=fall_rule),
                      sampler=None)
     env.reset_all(rows)
-    if settle:
-        idle = torch.zeros(n, 6, dtype=torch.bool, device=dev)
-        for _ in range(settle):
-            env.state = physics.simulate(pool.world, env.course, env.state, idle)
-        env.dist = env._distance(env.state.pos, env.course, env.cp)
-        env.reset_memory(torch.ones(n, dtype=torch.bool, device=dev))
+    env.settle(settle)
     run = RouteRunner(env, tables, pcfg, rcfg)
     spool = search_pool if search_pool is not None else pool
     sdev = spool.device
@@ -159,11 +153,8 @@ def evaluate_routed_neo(jumper, pool: CoursePool, tables: RouteTables, choose=No
     plan_pos = torch.zeros(n, dtype=torch.int64, device=dev)
     plan_t = torch.full((n,), -1, dtype=torch.int64, device=dev)  # the platform a plan ends on
     braking = torch.zeros(n, dtype=torch.bool, device=dev)
-    finished = torch.zeros(n, dtype=torch.bool, device=dev)
-    success = torch.zeros(n, dtype=torch.bool, device=dev)
-    fell = torch.zeros(n, dtype=torch.bool, device=dev)
-    length = torch.zeros(n, dtype=torch.int64, device=dev)
-    prog = torch.zeros(n, dtype=torch.float64, device=dev)
+    ep = FirstEpisode(n, dev)
+    finished = ep.finished  # (updated in place)
     took = torch.zeros(n, K, dtype=torch.bool, device=dev)  # values the first episode's checkpoint took (neo_done)
     took[:, 0] = True
     reached = [set() for _ in range(n)]
@@ -271,11 +262,7 @@ def evaluate_routed_neo(jumper, pool: CoursePool, tables: RouteTables, choose=No
                 plan_pos = plan_pos + active.to(torch.int64)
             _, _, _, _, _, info = env.step(a)
             done = info["done"]
-            first = done & ~finished
-            success |= first & info["success"]
-            fell |= first & info["fell"]
-            length = torch.where(first, info["ep_len"], length)
-            prog = torch.where(first, info["progress_frac"], prog)
+            first = ep.record(info)
             ended = active & (plan_pos >= plan_len)  # a plan's (or brake's) last action was just played
             retry_now = ended & braking
             braking &= ~ended
@@ -289,7 +276,6 @@ def evaluate_routed_neo(jumper, pool: CoursePool, tables: RouteTables, choose=No
                     plans["played"] += 1
                     ok = bool(info["success"][i]) if bool(first[i]) else bool(on_target[i])
                     plans["landed_as_planned"] += int(ok)
-            finished |= done
             plan_len = torch.where(done, torch.zeros_like(plan_len), plan_len)
             cp = env.cp
             took[rows, cp] = took[rows, cp] | ~finished
@@ -303,24 +289,10 @@ def evaluate_routed_neo(jumper, pool: CoursePool, tables: RouteTables, choose=No
             if planning:
                 searches(t, on, ended, retry_now)
             obs = run.observe()
-    lv = pool.level.cpu().numpy()
-    s, f, ln, pr = (x.cpu().numpy() for x in (success, fell, length, prog))
-    last = (pool.n - 1).cpu().numpy()
-    cp_final = np.rint(pr * last).astype(int)
-    took = took.cpu().numpy()
-    per_course = []
-    for i in range(n):
-        ks = takeoffs[i]
-        cps = set(np.flatnonzero(took[i]).tolist()) | {int(cp_final[i])}
-        per_course.append({"success": bool(s[i]), "fell": bool(f[i]), "ticks": int(ln[i]), "progress": float(pr[i]),
-                           "level": int(lv[i]), "neos": len(ks), "neos_reached": len(reached[i]),
-                           "neos_passed": sum(1 for k in ks if k in reached[i] and (s[i] or cp_final[i] > k)),
-                           "neo_done": neo_done(ks, cps),
-                           "stopped_at": int(cp_final[i]) if not s[i] else None,
-                           "stopped_at_neo": bool(not s[i] and int(cp_final[i]) in ks),
-                           "stopped_at_kind": None if s[i] else jump_kind(pool.courses[i], int(cp_final[i]), ks)})
+    per_course = neo_course_rows(pool, ep, took, takeoffs, reached)
+    for i, row in enumerate(per_course):
         if skill is not None:  # where the skill played (the course list's skill_cps when the router follows the course)
-            per_course[-1]["skill_at"] = torch.nonzero(skill_at[i]).flatten().tolist()
+            row["skill_at"] = torch.nonzero(skill_at[i]).flatten().tolist()
     out = {"per_course": per_course, "events": events, "plans": plans, "search_seconds": round(search_seconds, 1)}
     if record:
         out["decisions"] = decisions
@@ -344,13 +316,6 @@ def course_set(name: str, family: int, per_level: int = 0) -> list[C.Course]:
 
 
 PARTS_DIR = ROOT / "runs" / "neo_routing_parts"
-
-
-def part_bounds(n: int, k: int, parts: int) -> tuple[int, int]:
-    """Courses [lo, hi) of part k (1-based) of ``parts`` contiguous parts of n courses (neo_assist.part_bounds)."""
-    if not 1 <= k <= parts <= n:
-        raise ValueError(f"part {k} of {parts}")
-    return round((k - 1) * n / parts), round(k * n / parts)
 
 
 def merge_parts(parts: list[dict]) -> dict:
@@ -383,48 +348,13 @@ def _part_argv(argv: list[str], k: int, n: int) -> list[str]:
 
 def _run_parts(argv: list[str], meta: dict, n_courses: int, parts: int, jobs: int, folder: Path) -> list[dict]:
     """Run the unfinished parts (at most ``jobs`` at once, one process and thread each); return every part."""
-    import os
-    import subprocess
-    import sys
-    folder.mkdir(parents=True, exist_ok=True)
-    files = [folder / f"{k}of{parts}.json" for k in range(1, parts + 1)]
-
     def cached(k, f):
         p = json.loads(f.read_text(encoding="utf-8"))
         if p.get("meta") != meta or p.get("courses") != list(part_bounds(n_courses, k, parts)):
             raise SystemExit(f"{f} was computed with other settings or courses; keep it and use a new name")
         return p
-    for k, f in enumerate(files, 1):
-        if f.exists():
-            cached(k, f)
-    todo = [k for k, f in enumerate(files, 1) if not f.exists()]
-    running = []
-    try:
-        while todo or running:
-            while todo and len(running) < jobs:
-                k = todo.pop(0)
-                log = open(folder / f"{k}of{parts}.log", "a", encoding="utf-8")
-                proc = subprocess.Popen([sys.executable, "-m", "parkour.route_neo"] + _part_argv(argv, k, parts),
-                                        cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT,
-                                        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
-                running.append((k, proc, log))
-            time.sleep(5)
-            for item in [r for r in running if r[1].poll() is not None]:
-                running.remove(item)
-                item[2].close()
-                if item[1].returncode != 0:
-                    raise SystemExit(f"part {item[0]} of {parts} failed (see {folder / f'{item[0]}of{parts}.log'})")
-    finally:
-        for _, proc, log in running:
-            if proc.poll() is None:
-                if os.name == "nt":  # the venv's python.exe is a launcher: stop its child too
-                    subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True,
-                                   creationflags=subprocess.CREATE_NO_WINDOW)
-                else:
-                    proc.terminate()
-                proc.wait()
-            log.close()
-    return [cached(k, f) for k, f in enumerate(files, 1)]
+    return run_parts(lambda k: [sys.executable, "-m", "parkour.route_neo"] + _part_argv(argv, k, parts), folder,
+                     parts, jobs, cached)
 
 
 def _sha1(path: Path) -> str:
@@ -437,7 +367,7 @@ def _rel(path: Path) -> str:
 
 
 def main(argv=None):
-    from .route_policy import load_router
+    from .route_policy import load_router, router_fill
     from .route_train import router_choosers
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--set", choices=tuple(SETS), default="single")
@@ -486,13 +416,13 @@ def main(argv=None):
     folder = Path(a.parts_dir) / a.name
     if details.exists() and not a.part:
         raise SystemExit(f"{details} exists: a run's name is used once")
-    dev = a.device or ("cuda" if torch.cuda.is_available() else "cpu")
+    dev = a.device or default_device()
     acfg = AssistConfig(**{"batch": 1, **json.loads(a.assist)})
     if a.skill:  # the skill replaces the planner
         if json.loads(a.assist) or a.blocked == "drop":
             raise SystemExit("--skill plays the walled jumps itself: no --assist, and blocked choices kept (plan or keep)")
         acfg = dataclasses.replace(acfg, enabled=False)
-    rcfg_fill = a.fill or torch.load(a.router, map_location="cpu", weights_only=False)["config"].get("fill", "greedy")
+    rcfg_fill = a.fill or router_fill(a.router)
     rcfg = RouteConfig(fill=rcfg_fill, blocked=a.blocked)
     if rcfg.blocked == "plan" and acfg.enabled:
         check_config(rcfg, acfg)
