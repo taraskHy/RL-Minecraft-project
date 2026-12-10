@@ -635,15 +635,7 @@ def train(cfg: TrainConfig) -> Path:
             for t in range(T):
                 obs_n = model.norm(obs)
                 shadow.update(obs)
-                logits = model.logits(obs_n)
-                acts, logp = [], 0.0
-                for lg in logits:
-                    dist = torch.distributions.Categorical(logits=lg)
-                    a = dist.sample()
-                    acts.append(a)
-                    logp = logp + dist.log_prob(a)
-                action = torch.stack(acts, -1)
-                value = model.value(obs_n)
+                action, logp, value = model.act(obs)
                 if teachers:  # every teacher on every row (no host sync), each row keeps its group's
                     tid = teacher_rows(env, t_table)
                     tl = torch.stack([teacher_logp(tm, obs) for tm in teachers])
