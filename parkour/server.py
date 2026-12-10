@@ -1,16 +1,9 @@
 """A local Minecraft 1.21.4 server with an empty void world for parkour runs.
 
-The server binds to 127.0.0.1 in offline mode, so only programs on this PC
-can join. The bot account ``ParkourBot`` is an operator: it builds each course
-with /fill and places itself on the start block with /tp. These commands are
-the environment's reset, the same as placing blocks in the simulator; during
-an episode the bot only uses ordinary movement controls.
+It binds to 127.0.0.1 in offline mode. The operator bot ``ParkourBot`` builds each course with /fill and
+teleports to the start (the environment's reset); during an episode it uses only movement controls.
 
-The Minecraft EULA must be accepted by the user, once per machine:
-
-    run.cmd accept-eula        (or: python -m parkour.server accept-eula --agree)
-
-Nothing here records that decision on its own.
+The user must accept the Minecraft EULA once per machine: ``run.cmd accept-eula``. Nothing here accepts it.
 """
 from __future__ import annotations
 

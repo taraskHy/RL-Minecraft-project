@@ -1,36 +1,17 @@
 """Greedy route planner: the bot finds its own route from the blocks it sees.
 
-The trained policy is told the platform it last stood on and the next three
-(its platform slots). Here nothing tells it the course: after every landing
-the planner looks at the solid blocks within ``radius`` of the player, groups
-them into platforms, and picks a chain of up to three next platforms, which
-fill the same slots. Only the goal's position is given (the beacon).
+Instead of the course's platform list, after every landing the planner groups the solid blocks within ``radius``
+into platforms and picks a chain of up to three next ones for the policy's platform slots. Only the goal's position
+is given.
 
     python -m parkour.planner --checkpoint results/final_policy.pt [--obstacles] [--family 1]
 
-Perception. A standable cell is a solid block with two air blocks above it.
-With ``slab_only`` (the default) the block below must be air too, so the tops
-of walls and pillars, which are columns, are not platforms. Standable cells
-at the same height that touch side by side form one platform; it is used as
-its bounding rectangle (x0, x1, z0, z1, y), like a course platform.
+Perception: a standable cell is a solid block with two air blocks above (with ``slab_only``, also air below, so
+wall and pillar tops are not platforms); touching standable cells at one height form a platform (its bounding box).
 
-Choice. From the platform it stands on, the next one is the unvisited
-platform that minimises ``distance - align * cos(angle to the goal)`` among
-those within the jump limits (horizontal air gap up to ``max_gap``, height
-change from ``dy_min`` to ``dy_max``). The rule repeats from the chosen
-platform for the slots after it, and stops at the goal platform.
-
-The same planner runs in the bot (bridge/planner.js); tests check that both
-pick the same platforms.
-
-With ``value_pick`` K > 0 (simulator only; the bot has no critic), the K
-cheapest next platforms are each extended greedily into a chain, and the
-chain whose slots give the highest value under the policy's own critic, at
-the player's current state, is taken. ``drop`` adds a cost per block a jump
-goes down; ``lookahead`` adds the cheapest onward jump. None of the three
-helped on the validation courses
-(results/planner/validation_tuning.jsonl); ``cost="distance", align=2.0``
-did, and is the setting recommended for the final policy (report 7.11).
+Choice: the unvisited platform within the jump limits that minimises ``distance - align * cos(angle to the goal)``,
+repeated for the following slots. bridge/planner.js runs the same planner (tests compare them). ``value_pick``,
+``drop`` and ``lookahead`` did not help on validation; ``cost="distance", align=2.0`` did (report 7.11).
 """
 from __future__ import annotations
 
@@ -46,7 +27,8 @@ import torch
 
 from . import courses as C
 from . import physics
-from .env import PLATFORM_SLOTS, STAND_EPS, CoursePool, EnvConfig, ParkourEnv
+from .env import PLATFORM_SLOTS, STAND_EPS, CoursePool, EnvConfig, FirstEpisode, ParkourEnv
+from .model import default_device, load_model
 
 LOOKAHEAD = PLATFORM_SLOTS - 1
 LOOKAHEAD_DEAD_END = 10.0  # cfg.lookahead: extra cost of a platform with no jump on from it
@@ -317,21 +299,13 @@ class GreedyPlanner:
 
 def evaluate_planned(model, pool: CoursePool, device, cfg: PlannerConfig, stall_ticks: int = 200,
                      max_ticks: int = 4000, settle: int = 0, record: bool = False, fall_rule: str = "local") -> dict:
-    """First episode on every course of ``pool``, the policy's platform slots filled by the planner.
-
-    Scoring (success, falls, stalls) still uses the true course, as in train.evaluate.
-    """
+    """The first episode on every course of ``pool``, the slots filled by the planner (scored on the true course)."""
     if pool.shape_grid is not None:
         raise ValueError("the route planner does not support shaped platforms (Course.shapes)")
     n = pool.size
     env = ParkourEnv(pool, EnvConfig(num_envs=n, stall_ticks=stall_ticks, max_ticks=max_ticks, fall_rule=fall_rule), sampler=None)
     env.reset_all(torch.arange(n, device=device))
-    if settle:
-        idle = torch.zeros(n, 6, dtype=torch.bool, device=device)
-        for _ in range(settle):
-            env.state = physics.simulate(pool.world, env.course, env.state, idle)
-        env.dist = env._distance(env.state.pos, env.course, env.cp)
-        env.reset_memory(torch.ones(n, dtype=torch.bool, device=device))
+    env.settle(settle)
     solid = pool.world.solid.cpu().numpy()
     gx, gy, gz = solid.shape[1:]
     goals = pool.centre[torch.arange(n, device=device), (pool.n - 1).clamp(min=0)].cpu().numpy()
@@ -387,29 +361,20 @@ def evaluate_planned(model, pool: CoursePool, device, cfg: PlannerConfig, stall_
         return obs
 
     obs = observe()
-    finished = torch.zeros(n, dtype=torch.bool, device=device)
-    success = torch.zeros(n, dtype=torch.bool, device=device)
-    fell = torch.zeros(n, dtype=torch.bool, device=device)
-    length = torch.zeros(n, dtype=torch.int64, device=device)
-    prog = torch.zeros(n, dtype=torch.float64, device=device)
+    ep = FirstEpisode(n, device)
     end_pos = torch.zeros(n, 3, dtype=torch.float64, device=device)
     with torch.no_grad():
         for t in range(max_ticks):
             a, _, _ = model.act(obs, deterministic=True)
             before = env.state.pos.clone()
             _, _, _, _, _, info = env.step(a)
-            first = info["done"] & ~finished
+            first = ep.record(info)
             end_pos = torch.where(first[:, None], before, end_pos)
-            success |= first & info["success"]
-            fell |= first & info["fell"]
-            length = torch.where(first, info["ep_len"], length)
-            prog = torch.where(first, info["progress_frac"], prog)
-            finished |= info["done"]
-            if bool(finished.all()):
+            if bool(ep.finished.all()):
                 break
             # Re-plan where a player still in its first episode landed on a new platform.
             pos = env.state.pos.cpu().numpy()
-            grounded = (env.state.on_ground & ~finished).cpu().numpy()
+            grounded = (env.state.on_ground & ~ep.finished).cpu().numpy()
             if cfg.value_pick:
                 obs_now = env.observe()
             changed = False
@@ -420,15 +385,9 @@ def evaluate_planned(model, pool: CoursePool, device, cfg: PlannerConfig, stall_
             if changed:
                 R, V, G, P = dev(rects), dev(valid), dev(is_goal), dev(progress)
             obs = observe()
-    lv = pool.level.cpu().numpy()
-    s, f, ln, pr = (x.cpu().numpy() for x in (success, fell, length, prog))
-    per_level = {}
-    for L in sorted(set(lv.tolist())):
-        m = lv == L
-        per_level[int(L)] = {"success": float(s[m].mean()), "fell": float(f[m].mean()), "progress": float(pr[m].mean()), "n": int(m.sum())}
-    out = {"success": float(s.mean()), "per_level": per_level,
-           "per_course": {"success": s.tolist(), "fell": f.tolist(), "ticks": ln.tolist(), "progress": pr.tolist(),
-                          "end_pos": end_pos.cpu().numpy().round(3).tolist()}}
+    out = ep.results(pool.level, ticks_success=False)
+    out["per_course"]["end_pos"] = end_pos.cpu().numpy().round(3).tolist()
+    s = ep.arrays()[0]
     out["failure_modes"] = failure_modes(pool, planners, s)
     if record:
         out["plans"] = [p.events for p in planners]
@@ -458,7 +417,6 @@ def failure_modes(pool: CoursePool, planners: list, success) -> dict:
 
 def main(argv=None):
     """Command line: evaluate the final policy with the planner's route instead of the course list (simulator)."""
-    from .live import load_model
     from .train import OBSTACLE_VALIDATION_FAMILY, evaluate, held_out_courses, obstacle_courses
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--checkpoint", default="results/final_policy.pt")
@@ -471,7 +429,7 @@ def main(argv=None):
         ap.add_argument("--" + k.replace("_", "-"), type=type(v) if not isinstance(v, bool) else lambda s: s.lower() == "true", default=v)
     a = ap.parse_args(argv)
     cfg = PlannerConfig(**{k: getattr(a, k) for k in asdict(PlannerConfig())})
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    dev = default_device()
     model = load_model(Path(a.checkpoint), dev)
     levels = C.load_levels()
     if a.obstacles:

@@ -1,52 +1,25 @@
-"""The neo skill: a second network that plays only a neo's block (opt-in; HANDOFF.md section 3, rules of 31 Oct).
+"""The neo skill: a second network that plays only a neo's block (opt-in; HANDOFF.md section 3).
 
     python -m parkour.neo_skill bank --out runs/neo_skill_bank.pt
     run.cmd train --run neo-skill-dev --init-from runs/neo-dagger4/checkpoints/updates_00250.pt --segments runs/neo_skill_bank.pt
     python -m parkour.neo_assist --off --set single --family 40 --skill runs/neo-skill-dev/checkpoints/updates_00100.pt
 
-The final policy runs ordinary courses at 98% but never passes a neo, and the
-best network that does (``neo-dagger4``) passes about half of the neos it
-reaches, and also fails the jumps onto the neo's 1x1 takeoff and off its 1x1
-target more often than other jumps. The neo skill takes the whole block: in
-the neo-skill mode (``neo_assist --off --skill``) the final policy plays
-until it first stands on the platform before a neo's takeoff (k-1; from the
-start when k is 0 or 1), the skill plays from there until it first stands
-on the platform after the neo's target (k+2, or the goal), then the final
-policy plays on (``neo_assist.skill_cps``). The switch is the course list's
-neo detector (``neo_dagger.neo_takeoffs``), a fixed gate; no search runs.
+The final policy never passes a neo. In the neo-skill mode the final policy plays until it stands on the platform
+before a neo's takeoff (k-1), the skill plays until it stands on the platform after the target (k+2), then the final
+policy plays on (``neo_assist.skill_cps``; the switch is the course list's neo detector, no search).
 
-Training (``train.py --segments BANK``) is PPO on the block alone:
-``SegmentEnv`` starts every episode in the exact state in which the final
-policy (deterministic) first stood on k-1 of a training single-neo course,
-the held-out sets' own generator (``neo_assist.single_neo_courses``) on
-families 60-69, none equal to a course of the held-out neo sets
-(``neo_assist.held_neo_hashes``). The bank (``bank``) holds those states, from the simulator's start
-and after the bots' 10 settle ticks. An episode succeeds when the bot stands
-on k, then on k+1, then reaches k+2 (or the goal): the course's goal reward
-there, so the value of the block is what the skill learns. Skipping k or k+1
-(``block_rule``) ends the episode as a fall: the strict metric counts a neo
-only if the bot stood on its takeoff and then on its target. Falls, stalls
-and the other rewards are the environment's. The course's level is its neo
-type (0-31, ``neo_assist.single_neo_types``), so the training log shows
-each type's success, and ``TypeSampler`` draws the types that fail more
-often more often.
+Training (``train.py --segments BANK``) is PPO on the block alone: ``SegmentEnv`` starts each episode in a bank
+state, where the final policy first stood on k-1 of a training single-neo course (families 60-69, none in a held-out
+set). Success is standing on k, k+1, then k+2; skipping k or k+1 counts as a fall (``block_rule``). The level is the
+neo type, and ``TypeSampler`` draws failing types more often.
 
-Two neos (opt-in, HANDOFF.md section 3, 1 Nov): with two neos at most
-three jumps apart the switch's checkpoints are one run, from the platform
-before the first takeoff to the one after the second neo's target
-(``merged_block``), and so is the training episode. ``bank --two`` builds a
-bank of two-neo courses (``two_training_courses``: the two-neo sets'
-generator on families 70-79), each row with its second takeoff ``k2``, which
-``block_rule`` also requires to be stood on, and its target; a course's
-type is ``two_type`` (32-127). ``mix`` interleaves banks, so a run can
-train on single and two-neo blocks together.
+``bank --two`` builds two-neo blocks (types 32-127, with the second takeoff ``k2``); ``mix`` interleaves banks.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-import math
 import time
 from pathlib import Path
 
@@ -55,13 +28,12 @@ import torch
 
 from . import courses as C
 from . import physics
-from .env import (FALL_MARGIN, MAX_PLATFORMS, CoursePool, EnvConfig, LevelSampler, ParkourEnv, action_to_controls,
-                  on_obstacle)
-from .live import load_model
+from .env import CoursePool, EnvConfig, LevelSampler, ParkourEnv
+from .model import load_model
 from .neo_assist import (SINGLE_FRESH_TEST_FAMILY, SINGLE_FRESH_TEST_FAMILY_2, SINGLE_FRESH_TEST_FAMILY_3,
                          SINGLE_FRESH_TEST_FAMILY_4, SINGLE_TEST_FAMILY, SINGLE_VALIDATION_FAMILY, TWO_SPACINGS,
                          TWO_TEST_FAMILY, TWO_VALIDATION_FAMILY, held_neo_hashes, single_neo_courses, single_neo_types,
-                         skill_cps, two_neo_courses, two_neo_plan)
+                         two_neo_courses, two_neo_plan)
 from .neo_dagger import neo_takeoffs
 from .paths import ROOT
 from .train import course_hash
@@ -151,21 +123,13 @@ def two_training_courses(families=TWO_TRAIN_FAMILIES, per_family: int = 6400) ->
 
 def collect_starts(model, courses: list[C.Course], device, settle: int = 0, max_ticks: int = 2000,
                    blocks: list | None = None) -> list:
-    """Per course, the state in which ``model`` (deterministic, as ``train.evaluate``) first stands on the block's
-    first platform, or None if its first episode ends before. From the start (after ``settle`` idle ticks) when
-    the block starts there. A dict of ``STATE_FIELDS``, ``cp`` (the first platform, or the takeoff if the model
-    jumped over the first one) and ``last_action``. ``blocks``: each course's (k, first) instead of its neo
-    block's (``merged_block``; ``parkour.slime.slime_blocks`` gives a slime pad's)."""
+    """Per course, the state (``STATE_FIELDS``, ``cp``, ``last_action``) in which ``model`` first stands on the
+    block's first platform, or None. ``blocks``: each course's (k, first) instead of its neo block's."""
     pool = CoursePool(courses, device, C.GRID)
     n = len(courses)
     env = ParkourEnv(pool, EnvConfig(num_envs=n, stall_ticks=200, max_ticks=max_ticks), sampler=None)
-    obs = env.reset_all(torch.arange(n, device=device))
-    if settle:
-        idle = torch.zeros(n, 6, dtype=torch.bool, device=device)
-        for _ in range(settle):
-            env.state = physics.simulate(pool.world, env.course, env.state, idle)
-        env.dist = env._distance(env.state.pos, env.course, env.cp)
-        obs = env.observe()
+    env.reset_all(torch.arange(n, device=device))
+    obs = env.settle(settle)
     if blocks is None:
         blocks = [(b[0], b[2]) for b in (merged_block(c) for c in courses)]  # (one neo: block's own k and first)
     first = torch.tensor([b[1] for b in blocks], device=device)
@@ -202,13 +166,8 @@ def collect_starts(model, courses: list[C.Course], device, settle: int = 0, max_
 def build_bank(checkpoint: Path, out: Path, families=TRAIN_FAMILIES, per_family: int = 6400, device="cuda",
                batch: int = 4096, two: bool = False, slime: bool = False, posts: bool = False,
                water: bool = False) -> dict:
-    """The training bank: every training course with at least one start (``collect_starts``, per ``SETTLES``).
-    With ``two``, two-neo courses (``two_training_courses``) and each row's second takeoff (``k2``). With
-    ``slime``, courses with one slime bounce (``parkour.slime.slime_training_courses``), each row's block the pad's
-    (``parkour.slime.slime_blocks``: k the takeoff onto the pad, so the episode ends on the pad's exit); with
-    ``posts``, one narrow post instead (``parkour.slime.special_blocks``; types after the slime kinds). With
-    ``water``, courses with one water piece (``parkour.water.water_training_courses``; each row's block from the
-    platform before the takeoff to the exit, ``parkour.water.water_blocks``; types the 24 kinds)."""
+    """The training bank: the start states (``collect_starts``, per ``SETTLES``) of every training course. ``two``,
+    ``slime``, ``posts`` or ``water`` build that kind's bank instead of single neos."""
     t0 = time.time()
     model = load_model(checkpoint, device)
     if water:
@@ -314,11 +273,7 @@ class SegmentBank:
 
 
 def mix_banks(paths: list[Path], out: Path) -> dict:
-    """One bank of the rows of several, taken in turn (the first row of each, then the second, ...; a bank that
-    runs out drops out), so a run that reads it in order holds about as many courses of each in its pool. Which
-    of them an episode plays is still the type sampler's (by failure rate): t1 played single-neo blocks in about
-    1 episode in 5. Banks of different kinds must not share type ids (single neos 0-31, two neos 32-127; slime
-    0-40, posts 41-130)."""
+    """One bank of the rows of several, taken in turn; their type ids must not overlap."""
     banks = [torch.load(p, map_location="cpu", weights_only=False) for p in paths]
     seen = {}
     for p, b in zip(paths, banks):
@@ -380,14 +335,10 @@ class TypeSampler(LevelSampler):
 
 
 class SegmentEnv(ParkourEnv):
-    """``ParkourEnv`` whose episodes are a neo's block: they start in a bank state on the block's first
-    platform and end at its last (``block_rule``); everything else is the environment's own.
+    """``ParkourEnv`` whose episodes are a neo's block, from a bank state to the block's end (``block_rule``).
 
-    With ``base`` (a frozen policy, the one the skill hands back to: ``train.py --segment-base``) an episode goes
-    on for the jump after the block: once the bot stands on k+2 the base plays (its own deterministic action
-    replaces the one given to ``step``), and the episode succeeds when the bot reaches k+3 (or the goal). The
-    skill's last landing is then judged by what the base makes of it. ``info["ctrl"]`` marks the rows whose given
-    action was played (the trainer leaves the others out of the policy loss)."""
+    With ``base`` (``train.py --segment-base``) the frozen base also plays the jump after the block, and
+    ``info["ctrl"]`` marks the rows whose given action was played."""
 
     def __init__(self, pool: CoursePool, config: EnvConfig, sampler=None, seed: int = 0, slots: dict | None = None,
                  base=None):
@@ -411,93 +362,39 @@ class SegmentEnv(ParkourEnv):
         self.dist = torch.where(mask, self._distance(self.state.pos, self.course, self.cp), self.dist)
         self.reset_memory(mask)
 
-    def step(self, action: torch.Tensor):
-        """``ParkourEnv.step`` with the block's end as the goal and a skipped platform as a fall."""
-        cfg = self.cfg.reward
+    def _block(self):
+        """Each row's takeoff k, second takeoff (or None) and block end, for the course it is on."""
         kk = self.slot["k"][self.course]
         kk2 = self.slot["k2"][self.course] if "k2" in self.slot else None  # (a second neo; = kk with one neo)
         end = self.slot["end"][self.course]
-        ctrl = torch.ones_like(self.cp, dtype=torch.bool)  # the given action is played
         if self.base is not None:  # the jump after the block is the base's
             end = torch.minimum(end + 1, self.pool.n[self.course] - 1)
+        return kk, kk2, end
+
+    def _goal(self, new_cp: torch.Tensor, last: torch.Tensor):
+        kk, kk2, end = self._block()
+        return block_rule(self.cp, new_cp, kk, end, kk2)
+
+    def step(self, action: torch.Tensor):
+        """``ParkourEnv.step`` with the block's end as the goal and a skipped platform as a fall."""
+        ctrl = torch.ones_like(self.cp, dtype=torch.bool)  # the given action is played
+        if self.base is not None:
+            kk, kk2, _ = self._block()
             ctrl = self.cp < (kk if kk2 is None else kk2) + 2
             if not bool(ctrl.all()):
                 with torch.no_grad():
                     o = self.observe()[:, :self.base.obs_dim]  # (a standard base beside a water skill: its prefix)
                     action = torch.where(ctrl[:, None], action, self.base.act(o, deterministic=True)[0])
-        s = self.state
-        yaw = s.yaw + self.yaw_steps[action[:, 4]]
-        s.yaw = torch.remainder(yaw + math.pi, 2 * math.pi) - math.pi
-        prev_ground = s.on_ground
-        new = physics.simulate(self.pool.world, self.course, s, action_to_controls(action))
-        self.state = new
-        self.last_action = action
-        self.ticks = self.ticks + 1
-        if self.cfg.extended_obs:
-            self._remember_landings(prev_ground)
-
-        stand = self.standing_on(new, self.course)
-        k = self.k_range[None, :]
-        ahead = stand & (k > self.cp[:, None])
-        reached = torch.where(ahead, k, torch.full_like(k, -1)).amax(dim=1)
-        new_cp = torch.maximum(self.cp, reached)
-        gained = (new_cp - self.cp).to(torch.float64)
-        last = self.pool.n[self.course] - 1
-        success, skipped = block_rule(self.cp, new_cp, kk, end, kk2)
-
-        dist = self._distance(new.pos, self.course, new_cp)
-        progress = self.dist - dist  # (a skip still earns its landings and progress, then the fall penalty)
-        j = new_cp[:, None] + self.fall_range[None, :]
-        jv = (j >= 0) & (j <= last[:, None])
-        tops = self.pool.top[self.course[:, None], j.clamp(0, MAX_PLATFORMS - 1)]
-        tops = torch.where(jv, tops, torch.full_like(tops, math.inf))
-        fell = (new.pos[:, 1] < tops.amin(dim=1) - FALL_MARGIN) & ~success
-        obstacle = on_obstacle(self.pool, new, self.course)
-        if self.pool.world.water is not None:  # (as ParkourEnv.step: in water is neither)
-            from .env import in_water
-            wet = in_water(self.pool, new, self.course)
-            fell, obstacle = fell & ~wet, obstacle & ~wet
-        fell = fell | (obstacle & ~success) | skipped
-
-        self.stall = torch.where(gained > 0, torch.zeros_like(self.stall), self.stall + 1)
-        truncated = ((self.stall >= self.cfg.stall_ticks) | (self.ticks >= self.cfg.max_ticks)) & ~success & ~fell
-        stalled = truncated & (self.stall >= self.cfg.stall_ticks) & (cfg.stall > 0)
-        terminal = success | fell | stalled
-        reward = (cfg.progress * progress + cfg.landing * gained + cfg.goal * success.to(torch.float64)
-                  - cfg.fall * fell.to(torch.float64) - cfg.stall * stalled.to(torch.float64) - cfg.time)
-        self.cp = new_cp
-        self.dist = dist
-        self.ep_return = self.ep_return + reward
-
-        done = terminal | truncated
-        final_obs = self.observe()
-        level = self.pool.level[self.course]
-        frac = new_cp.to(torch.float64) / last.clamp(min=1).to(torch.float64)
-        d = done.to(torch.float64)
-        for i, v in enumerate((d, (success & done).to(torch.float64), fell.to(torch.float64),
-                               truncated.to(torch.float64), d * self.ticks, d * self.ep_return, d * frac)):
-            self.stats[i].index_add_(0, level, v)
-        info = {"done": done, "success": success & done, "fell": fell, "truncated": truncated,
-                "ep_len": self.ticks, "ep_return": self.ep_return, "level": level, "progress_frac": frac,
-                "course": self.course, "skipped": skipped, "ctrl": ctrl}
-        self._apply_reset(done, self._sample_courses(self.n))
-        obs = self.observe()
-        return obs, reward.to(torch.float32), terminal, truncated & ~stalled, final_obs, info
+        out = super().step(action)
+        out[-1]["ctrl"] = ctrl
+        return out
 
 
 def takeoff_states(skill, bank: SegmentBank, idx: list[int], device, waits=(0, 10, 20), max_ticks: int = 600,
                    air_every: int = 0, exits: bool = False, air_max: int = 12, starts: bool = False, shift: int = 0,
                    water_every: int = 0, water_max: int = 120):
-    """The skill's own states in the blocks of bank rows ``idx`` (its deterministic block from a bank start): on the
-    takeoff at its first ground contact and ``waits`` ticks later while it still stands there; with ``air_every``,
-    also every that many ticks in the air between the takeoff and the target (searched to the target); with
-    ``exits``, its first ground contact on the target (searched to the platform after it); with ``starts``, the
-    episode's start itself where it stands on the takeoff (a slime bank's: there the takeoff is decided, and the
-    skill seldom lands on it again). With ``shift`` 1 (a water bank, whose block starts a platform before the water
-    takeoff) all of this is about platform k + 1, the takeoff into the pool; with ``water_every``, also every that
-    many ticks in the water (the first ``water_max`` ticks after leaving the takeoff), searched to the exit. Returns
-    the pool and the arrival dicts (``neo_assist._arrival``: the target is the next platform) for the neo planner's
-    search."""
+    """The skill's own states in the blocks of bank rows ``idx`` (on the takeoff, and optionally in the air, on the
+    target, at the start or in water), as (pool, arrival dicts) for the neo planner's search."""
     from .env import OBS_DIM_WATER, in_water
     from .neo_assist import _arrival
     pool = CoursePool([bank.courses[i] for i in idx], device, C.GRID)
@@ -552,14 +449,9 @@ def dagger_pairs(skill_path: Path, bank_path: Path, out: Path, types=(16, 17, 18
                  device="cuda", batch: int = 256, prior: float = 0.95, seed: int = 0, air_every: int = 0,
                  exits: bool = False, skip: int = 0, slime: bool = False, starts: bool = False,
                  water: bool = False, water_every: int = 0) -> dict:
-    """(observation, action) pairs from the neo planner's landings, simplified, at the skill's own takeoff states
-    (``takeoff_states``) on the bank's courses of ``types`` (HANDOFF.md, 31 Oct, 11:46): ``train.py --bc-pairs``.
-    With ``slime`` (a slime bank: the takeoff k is the platform before the pad), a state on the takeoff or in the
-    air is searched through the bounce, to the pad's exit (k + 2) after standing on the pad, and a first contact
-    on the pad to the exit, all with the planner's bounce horizon (``neo_assist.BOUNCE_PLAN_HORIZON``). With
-    ``water`` (a water bank: k the platform before the water takeoff), the states are the skill's on the water
-    takeoff (k + 1), in its flight off it and (``water_every``) in the pool, searched to the exit with the planner's
-    water horizon (``neo_assist.WATER_PLAN_HORIZON``); a water skill's pairs carry the water observation."""
+    """(observation, action) pairs from the neo planner's landings at the skill's own states (``takeoff_states``) on
+    the bank's courses of ``types``, for ``train.py --bc-pairs``; ``slime`` and ``water`` search through that
+    kind's block."""
     from . import neo_assist as NA
     from .neo_dagger import HORIZON, pairs, simplify
     t0 = time.time()
