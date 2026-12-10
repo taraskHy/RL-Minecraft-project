@@ -58,6 +58,9 @@ LEVEL_EDGES = (0.30, 0.15, 0.08, 0.04, 0.015, 0.0)  # forgiveness lower bounds f
 
 
 def candidate_specs():
+    """Every basic jump spec to study: all gaps, height changes, sideways offsets and target sizes,
+    except combinations that are not a jump (touching platforms at one height).
+    """
     for gap, dy, lat, size in itertools.product(GAPS, DYS, LATERALS, SIZES):
         if gap == 0 and dy == 0:
             continue  # adjacent platforms at one height merge into one
@@ -175,6 +178,7 @@ def _evaluate_neo_chunk(specs, device):
 
 
 def evaluate_neo(specs, device="cuda"):
+    """Forgiveness of every neo spec (the fraction of the curved strategy family that lands), in chunks of 8."""
     out = []
     for i in range(0, len(specs), 8):
         out.append(_evaluate_neo_chunk(specs[i:i + 8], device))
@@ -182,6 +186,7 @@ def evaluate_neo(specs, device="cuda"):
 
 
 def advanced_specs():
+    """The advanced candidates: neo jumps around a wall, momentum jumps from a runway, and wide jumps."""
     neo = [JumpSpec(g, dy, 0, (1, 1), neo=k, side=1, wall_at=w)
            for k in (1, 2, 3) for g in (1, 2, 3) for w in range(1, g + 1) for dy in (-1, 0, 1)]
     momentum = [JumpSpec(g, dy, lat, size, runway=r)
@@ -191,6 +196,7 @@ def advanced_specs():
 
 
 def advanced_study(device):
+    """Run the feasibility study of the advanced specs and write their feasibility and level files."""
     neo, momentum, wide = advanced_specs()
     t0 = time.time()
     f_neo = evaluate_neo(neo, device)
@@ -258,6 +264,7 @@ RUN_HORIZON = 80
 
 
 def extra_specs():
+    """The extra candidates: runway jumps under a head-hitter roof, and jumps from an ice runway."""
     roof = [JumpSpec(g, dy, lat, size, runway=r, ceiling=c)
             for c in (1, 2) for r in (2, 3, 4) for g in (1, 2, 3, 4) for dy in (-2, -1, 0) for lat in (0, 1)
             for size in ((1, 1), (2, 2))]
@@ -315,6 +322,7 @@ POST_SHAPES = ("fence_post", "wall_post", "end_rod")  # 1x1 only, narrow
 
 
 def shape_specs():
+    """Jumps onto shaped blocks: flat shapes (slabs, soul sand, ...) and posts (fences, walls, ...)."""
     flat = [JumpSpec(g, dy, lat, size, block=b) for b in FLAT_SHAPES for g in (1, 2, 3) for dy in (-1, 0, 1)
             for lat in (0, 1) for size in ((1, 1), (2, 2))]
     post = [JumpSpec(g, dy, lat, (1, 1), block=b) for b in POST_SHAPES for g in (1, 2, 3)
@@ -349,10 +357,12 @@ LADDER_HORIZON = 100  # step onto the ladder and climb up to 5 blocks
 
 
 def ladder_specs():
+    """Ladder climbs: a wall 2 to 5 blocks high with a ladder on its face, one block from the takeoff."""
     return [JumpSpec(1, h, 0, (1, 1), ladder=1) for h in (2, 3, 4, 5)]
 
 
 def bounce_specs():
+    """Slime-pad jumps: drop 2 to 4 blocks onto a slime block and bounce up to the exit platform."""
     return [JumpSpec(g, dy, 0, size, bounce=b) for g in (1, 2, 3) for dy in (-2, -3, -4) for size in ((1, 1), (2, 2))
             for b in (1, 2, 3)]
 
@@ -374,6 +384,7 @@ EXTRA_LEVELS = (("head hitter", lambda r: r["kind"] == "roof" and r["forgiveness
 
 
 def extra_study(device, reuse: bool = False):
+    """Run the feasibility study of the extra specs (with ``reuse``, keep the rows of unchanged kinds)."""
     roof, ice = extra_specs()
     t0 = time.time()
     rows = []
@@ -487,6 +498,7 @@ def posts_study(device):
 
 
 def evaluate(specs, device="cuda", beam=False):
+    """Forgiveness of every basic spec: the fraction of the scripted strategies that land on the target."""
     out = []
     for i in range(0, len(specs), CHUNK):
         out.append(_evaluate_chunk(specs[i:i + CHUNK], device, beam))
@@ -494,6 +506,7 @@ def evaluate(specs, device="cuda", beam=False):
 
 
 def assign_level(forgiveness: float) -> int | None:
+    """Difficulty level (0 easiest to 5 hardest) for a forgiveness, by ``LEVEL_EDGES``; None if no strategy lands."""
     if forgiveness <= 0:
         return None
     for level, edge in enumerate(LEVEL_EDGES):
@@ -503,6 +516,7 @@ def assign_level(forgiveness: float) -> int | None:
 
 
 def main(argv=None):
+    """Command line: run the study selected by the flags and write the configs/ files (see the module docstring)."""
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--beam", action="store_true", help="study jumps under a head-hitter beam")
@@ -556,6 +570,7 @@ def main(argv=None):
 
 
 def beam_study(device):
+    """Repeat the study of every feasible basic jump with a head-hitter beam across the gap (configs/jump_beam.json)."""
     feas = json.loads((CONFIGS / "jump_feasibility.json").read_text())["specs"]
     rows = [r for r in feas if r["level"] is not None and r["gap"] >= 1]
     specs = [JumpSpec(r["gap"], r["dy"], r["lateral"], tuple(r["size"])) for r in rows]

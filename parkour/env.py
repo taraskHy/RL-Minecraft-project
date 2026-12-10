@@ -66,6 +66,7 @@ OBS_DIM_WATER = sum(n for _, n in OBS_LAYOUT_WATER)
 
 @dataclass
 class RewardConfig:
+    """Weights of the reward terms (see the module docstring for what each term measures)."""
     progress: float = 1.0
     landing: float = 1.0
     goal: float = 10.0
@@ -79,6 +80,7 @@ class RewardConfig:
 
 @dataclass
 class EnvConfig:
+    """Settings of one batched environment: its size, episode limits, reward and observation options."""
     num_envs: int = 4096
     stall_ticks: int = 200  # truncate after this long without reaching a new platform
     max_ticks: int = 3000
@@ -290,6 +292,11 @@ class CoursePool:
 
 
 def action_to_controls(action: torch.Tensor) -> torch.Tensor:
+    """Map the agent's discrete action (B, 5) to Mineflayer's six control states.
+
+    Returns a bool tensor (B, 6): forward, back, left, right, jump, sprint. ``move`` is 0 back, 1 none,
+    2 forward; ``strafe`` 0 left, 1 none, 2 right; the fifth component (yaw step) is applied separately.
+    """
     move, strafe, jump, sprint, _ = action.unbind(-1)
     return torch.stack((move == 2, move == 0, strafe == 0, strafe == 2, jump == 1, sprint == 1), -1)
 
@@ -505,6 +512,7 @@ class LevelSampler:
         self.recent = [[] for _ in range(n_levels)]  # (episodes, successes) per update
 
     def probs(self) -> np.ndarray:
+        """Sampling probability of every difficulty level under the current curriculum frontier."""
         if self.fixed is not None:
             w = np.array(self.fixed, dtype=np.float64)
         else:
@@ -520,6 +528,9 @@ class LevelSampler:
         return (sum(k for _, k in r) / n, n) if n else (None, 0)
 
     def update(self, episodes: np.ndarray, successes: np.ndarray) -> None:
+        """Add one training iteration's episode and success counts per level; advance the frontier when
+        the edge level's recent success rate reaches ``advance_at``.
+        """
         for level in range(self.n_levels):
             if episodes[level] > 0:
                 r = self.recent[level]
@@ -533,12 +544,15 @@ class LevelSampler:
                 self.frontier = edge
 
     def success_rates(self) -> list:
+        """Recent success rate of every level (over its last ``window`` episodes)."""
         return [self._rate(level)[0] for level in range(self.n_levels)]
 
     def state_dict(self) -> dict:
+        """The curriculum's state, saved in checkpoints so a resumed run continues it."""
         return {"frontier": self.frontier, "recent": self.recent}
 
     def load_state_dict(self, d: dict) -> None:
+        """Restore the curriculum from ``state_dict``'s output."""
         self.frontier = d["frontier"]
         self.recent = [list(map(tuple, r)) for r in d["recent"]]
 
@@ -603,6 +617,7 @@ class ParkourEnv:
         self.level_avail = self.level_count > 0
 
     def set_level_probs(self, probs) -> None:
+        """Set the probability of drawing a course of each level when an environment resets."""
         p = torch.as_tensor(np.asarray(probs, dtype=np.float32)[: self.n_levels], device=self.device)
         p = p * self.level_avail
         self.level_probs.copy_(p / p.sum())
@@ -649,9 +664,11 @@ class ParkourEnv:
         self.mem_valid = torch.where(store[:, None], svalid, self.mem_valid)
 
     def reset_rows(self, mask: torch.Tensor) -> None:
+        """Restart the environments in ``mask`` on newly sampled courses."""
         self._apply_reset(mask, self._sample_courses(self.n))
 
     def reset_all(self, courses: torch.Tensor | None = None) -> torch.Tensor:
+        """Restart every environment (on ``courses`` if given, one per row, else sampled); return the observation."""
         c = courses if courses is not None else self._sample_courses(self.n)
         self._apply_reset(torch.ones(self.n, dtype=torch.bool, device=self.device), c)
         return self.observe()
@@ -670,13 +687,25 @@ class ParkourEnv:
         return torch.linalg.norm(c - pos, dim=-1) + self.pool.rem[course, nxt]
 
     def standing_on(self, s: physics.PlayerState, course: torch.Tensor) -> torch.Tensor:
+        """Bool (N, MAX_PLATFORMS): which platforms of each environment's course the player stands on."""
         return standing_on(self.pool, s, course)
 
     def observe(self) -> torch.Tensor:
+        """The current observation of every environment, shape (N, obs_dim)."""
         return self.obs_fn(self.pool, self.course, self.state, self.cp, self.last_action, (self.mem, self.mem_valid))
 
     # Step ---------------------------------------------------------------------------------------------
     def step(self, action: torch.Tensor):
+        """Advance every environment by one game tick (50 ms) with ``action`` (N, 5).
+
+        Applies the yaw step, runs the physics, updates the reached platform, and computes the reward,
+        falls, stalls and goal. Finished environments are reset at once on new courses.
+
+        Returns ``(obs, reward, terminal, truncated, final_obs, info)``: ``terminal`` marks real episode ends
+        (goal, fall, or a stall when ``RewardConfig.stall`` is set), ``truncated`` time limits whose value the
+        learner bootstraps from ``final_obs`` (the observation before the reset), and ``info`` holds per-episode
+        statistics (done, success, fell, episode length and return, level, progress fraction, course index).
+        """
         cfg = self.cfg.reward
         s = self.state
         yaw = s.yaw + self.yaw_steps[action[:, 4]]

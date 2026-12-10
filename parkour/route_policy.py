@@ -17,6 +17,9 @@ from .route_env import NEG, TOKEN_DIM
 
 
 class SetEncoder(nn.Module):
+    """Embeds each platform token with a shared MLP, then lets the tokens attend to each other
+    (a transformer encoder without positional encoding, so the output does not depend on token order).
+    """
     def __init__(self, d: int, layers: int, heads: int):
         super().__init__()
         self.embed = nn.Sequential(nn.Linear(TOKEN_DIM, d), nn.ELU(), nn.Linear(d, d))
@@ -26,10 +29,16 @@ class SetEncoder(nn.Module):
         self.out_norm = nn.LayerNorm(d)
 
     def forward(self, feats: torch.Tensor, inview: torch.Tensor) -> torch.Tensor:
+        """Encode tokens ``feats`` (B, K, TOKEN_DIM); tokens not in view are masked out of the attention."""
         return self.out_norm(self.enc(self.embed(feats), src_key_padding_mask=~inview))
 
 
 class RoutePolicy(nn.Module):
+    """The router's actor-critic: a pointer network that picks the next platform to jump to.
+
+    The actor scores every token and the critic values the whole scene (mean and max of its token
+    encodings). Actor and critic have separate encoders.
+    """
     def __init__(self, d: int = 128, layers: int = 2, heads: int = 4):
         super().__init__()
         self.config = {"d": d, "layers": layers, "heads": heads}
@@ -41,10 +50,12 @@ class RoutePolicy(nn.Module):
         self.v = nn.Sequential(nn.Linear(2 * d, d), nn.ELU(), nn.Linear(d, 1))
 
     def logits(self, feats, ok, inview):
+        """Score of every token; tokens that cannot be chosen (``ok`` false) get a very low logit."""
         lg = self.pi(self.actor(feats, inview)).squeeze(-1)
         return torch.where(ok, lg, torch.full_like(lg, NEG))
 
     def value(self, feats, inview):
+        """Value of the scene from the mean and the max of the in-view token encodings."""
         h = self.critic(feats, inview)
         w = inview.to(h.dtype)[..., None]
         mean = (h * w).sum(1) / w.sum(1).clamp(min=1)
@@ -52,12 +63,14 @@ class RoutePolicy(nn.Module):
         return self.v(torch.cat((mean, mx), -1)).squeeze(-1)
 
     def act(self, feats, ok, inview, deterministic: bool = False):
+        """Choose a platform token (argmax when ``deterministic``); returns (choice, log-probability, value)."""
         lg = self.logits(feats, ok, inview)
         dist = torch.distributions.Categorical(logits=lg)
         a = lg.argmax(-1) if deterministic else dist.sample()
         return a, dist.log_prob(a), self.value(feats, inview)
 
     def evaluate(self, feats, ok, inview, actions):
+        """Log-probability, entropy, value and logits of stored choices (PPO update)."""
         lg = self.logits(feats, ok, inview)
         dist = torch.distributions.Categorical(logits=lg)
         return dist.log_prob(actions), dist.entropy(), self.value(feats, inview), lg
@@ -84,6 +97,7 @@ class RoutePolicy(nn.Module):
 
 
 def load_router(path, device) -> RoutePolicy:
+    """Load a saved route policy in eval mode."""
     ck = torch.load(path, map_location=device, weights_only=False)
     net = RoutePolicy(**ck["net"]).to(device)
     net.load_state_dict(ck["model"])

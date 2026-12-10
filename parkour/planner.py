@@ -60,6 +60,7 @@ FORGIVENESS = {1: (0.593, 0.274, 0.124, 0.021), 0: (0.62, 0.62, 0.196, 0.078, 0.
 
 @dataclass
 class PlannerConfig:
+    """Settings of the route planner (what the bot sees, which jumps it considers, and how it ranks them)."""
     radius: int = 12      # blocks around the player's block (horizontal, square) that the bot sees
     below: int = 10       # and this many blocks below its feet, ``above`` above
     above: int = 4
@@ -80,6 +81,7 @@ class PlannerConfig:
 
 
 class Platform:
+    """A platform found in the block scan: a connected set of standable cells at one height, with its bounding box."""
     __slots__ = ("cells", "x0", "x1", "z0", "z1", "y")
 
     def __init__(self, cells: list):
@@ -89,12 +91,15 @@ class Platform:
         self.x0, self.x1, self.z0, self.z1, self.y = min(xs), max(xs), min(zs), max(zs), cells[0][1]
 
     def rect(self) -> tuple:
+        """The bounding box as (x0, x1, z0, z1, y), the same layout as ``Course.platforms``."""
         return (self.x0, self.x1, self.z0, self.z1, self.y)
 
     def centre(self) -> tuple:
+        """Top-centre point of the bounding box."""
         return ((self.x0 + self.x1 + 1) / 2, self.y + 1, (self.z0 + self.z1 + 1) / 2)
 
     def contains(self, cell) -> bool:
+        """Whether the block ``cell`` (x, y, z) belongs to this platform's box."""
         x, y, z = cell
         return y == self.y and self.x0 <= x <= self.x1 and self.z0 <= z <= self.z1
 
@@ -226,6 +231,7 @@ def choose(platforms: list, current: Platform, visited: set, goal: tuple, cfg: P
 
 
 def goal_cell(goal: tuple) -> tuple:
+    """The block under a goal position (x, y, z feet position)."""
     return (math.floor(goal[0]), round(goal[1]) - 1, math.floor(goal[2]))
 
 
@@ -253,6 +259,7 @@ class GreedyPlanner:
         self.scorer = None  # value_pick: (platform stood on, candidate chains) -> index of the chain to take
 
     def start(self, pos) -> None:
+        """Begin a course: find the block the player stands on at ``pos`` and plan the first route from it."""
         cell = next((c for c in support_cells(pos) if self.is_solid(*c)), None)
         if cell is None:
             cell = (math.floor(pos[0]), math.floor(pos[1] + STAND_EPS) - 1, math.floor(pos[2]))
@@ -450,6 +457,7 @@ def failure_modes(pool: CoursePool, planners: list, success) -> dict:
 
 
 def main(argv=None):
+    """Command line: evaluate the final policy with the planner's route instead of the course list (simulator)."""
     from .live import load_model
     from .train import OBSTACLE_VALIDATION_FAMILY, evaluate, held_out_courses, obstacle_courses
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

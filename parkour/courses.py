@@ -80,6 +80,13 @@ MAX_EXTRA = 256  # obstacle cells a course may have (env.MAX_EXTRA); checked for
 
 @dataclass(frozen=True)
 class JumpSpec:
+    """One jump type: the geometry from a takeoff platform to the next one.
+
+    ``gap`` is the number of air blocks between the platforms, ``dy`` the height change of the target,
+    ``lateral`` its sideways offset and ``size`` its footprint; the other fields are the optional skills
+    (neo walls, runways, head-hitter roofs, ice, shaped blocks, slime pads, ladders). The feasibility study
+    (parkour.feasibility) measures how forgiving each spec is, which sets its difficulty level.
+    """
     gap: int
     dy: int
     lateral: int
@@ -95,6 +102,7 @@ class JumpSpec:
     ladder: int = 0  # 1: the target (gap 1, dy up) is on a wall with a ladder on its face to climb
 
     def key(self) -> str:
+        """A short unique name of the spec, e.g. ``g3_dy0_l1_s1x1``, used in the level and feasibility files."""
         k = f"g{self.gap}_dy{self.dy}_l{self.lateral}_s{self.size[0]}x{self.size[1]}"
         if self.neo:
             k += f"_neo{self.neo}{'R' if self.side > 0 else 'L'}"
@@ -144,6 +152,11 @@ def bounce_exit(spec: "JumpSpec") -> "JumpSpec":
 
 @dataclass
 class Course:
+    """A parkour course: a chain of platforms from the spawn to the goal (the last platform).
+
+    Platforms are axis-aligned boxes of whole blocks; obstacles (beams, pillars, walls) are listed cell by
+    cell in ``extra``, and the optional fields mark ice, shaped, slime, ladder and water blocks.
+    """
     platforms: np.ndarray  # (K, 5) int64: x0, x1, z0, z1, y (inclusive cell ranges; top face at y + 1)
     spawn: np.ndarray  # (3,) float64 feet position
     spawn_yaw: float
@@ -160,9 +173,11 @@ class Course:
 
     @property
     def n(self) -> int:
+        """Number of platforms, the goal included."""
         return len(self.platforms)
 
     def blocks(self) -> np.ndarray:
+        """Every solid block of the course (platforms and obstacles) as an (M, 3) array of x, y, z cells."""
         cells = []
         for x0, x1, z0, z1, y in self.platforms:
             xs, zs = np.meshgrid(np.arange(x0, x1 + 1), np.arange(z0, z1 + 1), indexing="ij")
@@ -192,6 +207,7 @@ class Course:
         return np.concatenate(cells).astype(np.int64)
 
     def centers(self) -> np.ndarray:
+        """Top-centre point (x, y, z) of every platform; the progress reward measures the path through these points."""
         p = self.platforms.astype(np.float64)
         c = np.stack(((p[:, 0] + p[:, 1] + 1) / 2, p[:, 4] + 1, (p[:, 2] + p[:, 3] + 1) / 2), -1)
         for k, name in self.shapes.items():  # a shaped platform: the centre of its footprint, on its top
@@ -201,6 +217,7 @@ class Course:
         return c
 
     def to_json(self) -> dict:
+        """The course as a JSON-serialisable dict (the format the bot and the results files use)."""
         d = {"platforms": self.platforms.tolist(), "spawn": self.spawn.tolist(), "spawn_yaw": self.spawn_yaw,
              "level": self.level, "seed": self.seed, "specs": [s.key() for s in self.specs], "name": self.name,
              "extra": np.asarray(self.extra).reshape(-1, 3).tolist()}
@@ -218,6 +235,7 @@ class Course:
 
     @classmethod
     def from_json(cls, d: dict) -> "Course":
+        """Rebuild a course from ``to_json``'s output."""
         return cls(np.array(d["platforms"], dtype=np.int64), np.array(d["spawn"], dtype=np.float64),
                    float(d["spawn_yaw"]), int(d.get("level", 0)), int(d.get("seed", 0)), name=d.get("name", ""),
                    extra=np.array(d.get("extra", []), dtype=np.int64).reshape(-1, 3), ice=[int(k) for k in d.get("ice", [])],
@@ -523,6 +541,7 @@ def _clear_of(cells: list, platforms: list, skip: tuple, grid=GRID) -> bool:
 
 
 def load_beam_ok(path: Path | None = None) -> set:
+    """Keys of the jump specs that may carry a head-hitter beam in obstacle courses (configs/jump_beam.json)."""
     path = path or CONFIGS / "jump_beam.json"
     return {r["key"] for r in json.loads(Path(path).read_text())["specs"] if r["beam_ok"]}
 
