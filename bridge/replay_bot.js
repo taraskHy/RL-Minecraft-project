@@ -256,7 +256,10 @@ bot.once('spawn', async () => {
     await sleep(1500)
     if (args.viewer) {
       log(`waiting for ${args.viewer} to join 127.0.0.1:${args.port} with Minecraft Java 1.21.4 ...`)
-      await waitFor(() => bot.players[args.viewer] && bot.players[args.viewer].entity !== undefined, 30 * 60 * 1000, 'viewer')
+      // Names are case-sensitive in commands; accept the player whatever case --viewer was typed in.
+      const joined = () => Object.keys(bot.players).find(n => n.toLowerCase() === args.viewer.toLowerCase() && bot.players[n].entity !== undefined)
+      await waitFor(joined, 30 * 60 * 1000, 'viewer')
+      args.viewer = joined()
       await chatCommand(`/gamemode spectator ${args.viewer}`)
       await sleep(3000) // a moment to settle in before the first course
     }
