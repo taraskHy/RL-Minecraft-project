@@ -9,7 +9,7 @@
 // course area, build the course with /fill (as bridge/parkour_bot.js builds it, with a choice of looks), /tp onto
 // the recorded start, then move the bot along the frames with its physics off. Mineflayer sends the bot's position
 // to the server every tick, so other players see an ordinary player running, sprinting and jumping. Between two
-// recorded ticks the position is interpolated, which keeps slow motion (--speed below 1) smooth. Nothing here acts
+// recorded ticks the position is interpolated at other speeds than 1, which keeps slow motion smooth. Nothing here acts
 // or decides: the run on screen is the recorded one. This file does not touch the live bot (bridge/parkour_bot.js).
 //
 // Camera: --camera chase (the default) moves an invisible armor stand behind the bot every tick, facing where it is
@@ -337,7 +337,30 @@ function show (a, b, t) {
 }
 
 // Plays the frames in real time (divided by --speed); Mineflayer sends whatever position is current every tick.
+// At normal speed, one recorded frame per tick of the bot's own physics loop: the 'physicsTick' handler puts the bot
+// on the frame after Mineflayer's physics step and before it sends the position, so the server receives exactly
+// the recorded positions, tick by tick, as in the live run (no interpolated in-between points it could correct).
+function playTicks (frames, onTick) {
+  return new Promise(resolve => {
+    let i = 0
+    const step = () => {
+      const f = frames[Math.min(i, frames.length - 1)]
+      show(f, f, 0)
+      if (onTick) onTick(Math.min(i, frames.length - 1))
+      if (++i >= frames.length) {
+        bot.removeListener('physicsTick', step)
+        bot.physicsEnabled = false
+        resolve()
+      }
+    }
+    bot.on('physicsTick', step)
+    bot.physicsEnabled = true
+  })
+}
+
+// Other speeds: frames by the wall clock, interpolated between recorded ticks (smooth slow motion).
 function playFrames (frames, onTick) {
+  if (args.speed === 1) return playTicks(frames, onTick)
   const tick = TICK_MS / args.speed
   const t0 = Date.now()
   let done = -1
