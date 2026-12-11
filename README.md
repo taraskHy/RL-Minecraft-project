@@ -44,7 +44,7 @@ Final policy: `obstacles-g995` (discount 0.995), chosen on the validation course
 | Courses with exactly one neo, final policy plus a neo planner that searches each takeoff (320 test courses, played once) | 86.25% (276) with the course list; without it, with the learned router, 78.75% (252), then 87.5% (280) in an additional test when the jumps leading to a wall are planned too; best policy alone 42.8%. On the first 64 in real Minecraft: 55, 52 and 59, identical to the simulator, 0 server corrections | simulator; real game |
 | The same one-neo courses with no search: the final policy plus a learned neo skill (PPO on the neo's block alone, from the final policy's own arrival states, then DAgger rounds from the planner), handed each neo by the neo detector or by the learned router (version d4, now `results/neo_skill_v3.pt`; the two-neo version below replaced it) | 86.25% of 1,280 test courses over four test sets (the router as the switch: 84.1%), against the planner's 88.4%; a single 320-course set varies by about 4 points (the shipped version's own fresh set: 82.8%; the version before it, 86.6% on its own). The first version made 82.5% on the original test set. On the first 64 test courses: 55/64 offline and in real Minecraft, identical to the simulator | simulator; real game |
 | Courses with two neos (back to back, one or two jumps apart; 320 test courses, played once): the neo skill trained on two-neo blocks too | 236 (73.75%) with the course list, 240 (75.0%) with the learned router as the switch, against the final policy plus neo planner's 245 (76.6%); the skill before this training: 208 of 320 on validation, against the planner's 246; one neo, fresh test set: 86.9%. On the first 64 test courses: 48 and 50, offline and in real Minecraft, identical to the simulator, 0 server corrections | simulator; real game |
-| Course builder (`run.cmd builder`): build a course in Minecraft yourself with the modelled blocks; the bot scans it (refusing and naming any block it cannot model) and plays it, by the learned router or the course list | demo courses scanned back exactly; in real Minecraft the same outcome and ticks as the simulator (largest replay difference 1.6e-13 blocks) | real game |
+| Course builder (kept on the training PC only, not in this repository): build a course in Minecraft yourself with the modelled blocks; the bot scans it (refusing and naming any block it cannot model) and plays it, by the learned router or the course list | demo courses scanned back exactly; in real Minecraft the same outcome and ticks as the simulator (largest replay difference 1.6e-13 blocks) | real game |
 | One network for every skill (PPO plus distillation from the specialists) | 86.4% mean over four skill groups on test, a match for the best specialist of each group; 59/60 and 59/60 on the final policy's bot courses in real Minecraft | simulator; real game |
 
 The one hand-designed course the final policy misses is the neo course. Neo jumps are not in
@@ -79,6 +79,7 @@ parkour/planner.py      greedy route planner: finds the next platforms from the 
 parkour/route_*.py      the learned router (a second PPO agent that picks the next platform)
 parkour/live.py         run a policy in real Minecraft (or offline on Mineflayer's physics) and compare
 parkour/server.py       local void-world Minecraft server
+parkour/mc_replay.py    play saved recordings back in real Minecraft (bridge/replay_bot.js)
 bridge/policy.js        the bot's observation, rules and network (mirrors the Python code)
 bridge/parkour_bot.js   the live Mineflayer bot
 bridge/offline_bot.js   the same bot loop on prismarine-physics without a server
@@ -111,6 +112,26 @@ run.cmd live --checkpoint runs\my-first-run\checkpoints\best.pt --out runs\live-
 
 With `--viewer`, join `127.0.0.1:25570` in Minecraft Java 1.21.4. The bot puts
 you in spectator mode, and from the second course on your camera follows it.
+
+### Watch the saved replays in real Minecraft
+
+Every recorded run under `results/games/` (and any new one under `runs/`) can be
+played back in the real game, for a demo or to film it:
+
+```bat
+run.cmd replay results\games\v2-live-showcase --viewer YourMinecraftName
+run.cmd replay results\games\v2-live --courses 0,12,40 --camera follow --speed 0.5
+```
+
+The local server starts, you join `127.0.0.1:25570` with Minecraft Java 1.21.4
+and are put in spectator mode, and the bot builds each recorded course and
+retraces the recorded run tick by tick (the outcome is the recorded one; nothing
+is re-simulated). Options: `--camera overview|follow|free` (beside the course,
+the bot's own eyes, or wherever you fly), `--style grass|stone|rainbow`,
+`--only success|fail`, `--limit N`, `--speed` (0.5 is half speed), `--loop`,
+`--no-titles`. Record the screen with OBS or the Xbox Game Bar (Win+Alt+R); F1
+hides Minecraft's interface. `results/real_replays.html` lists the recordings
+of each set, and the folder names there are the ones to pass.
 
 ## Quick start (Linux or macOS, CPU only)
 
@@ -203,6 +224,24 @@ request, with `pytest tests` passing. Trained weights that results are quoted
 from are never overwritten: a new policy gets a new file and the old one is
 kept (`final_policy_v1.pt`). [AGENTS.md](AGENTS.md) lists the rules every
 contributor follows, and [HANDOFF.md](HANDOFF.md) keeps a dated session log.
+
+### Local-only tools
+
+The course builder (build a course by hand on the local Minecraft server and
+let the bot play it) is kept on the training PC and is not part of this
+repository: `parkour/builder.py`, `parkour/build_session.py`,
+`bridge/builder_bot.js`, `bridge/builder_panel.js` and `tests/test_builder.py`
+are listed in `.gitignore`. Nothing else imports them, and no reported number
+depends on them. The Minecraft server jar and world are downloaded by
+`setup.cmd` into `.local/` and were never committed. To get the builder back
+on a PC from the last commit that had it:
+
+```text
+git checkout 223c224 -- parkour/builder.py parkour/build_session.py bridge/builder_bot.js bridge/builder_panel.js tests/test_builder.py
+git reset -q -- parkour/builder.py parkour/build_session.py bridge/builder_bot.js bridge/builder_panel.js tests/test_builder.py
+```
+
+The second line keeps them untracked, so they stay local.
 
 ## Rules that keep the results honest
 

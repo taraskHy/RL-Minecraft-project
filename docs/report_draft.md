@@ -200,7 +200,7 @@ JavaScript on prismarine-physics without a server is the *offline bot*.
 The *replay check* re-simulates the recorded actions from the recorded start
 state and compares positions tick by tick. The *policy check* plays the
 course in the simulator from the same start, after 10 idle ticks on the
-start block, and compares outcomes. In builder mode (`run.cmd builder`) a
+start block, and compares outcomes. In builder mode (a local tool on the training PC) a
 player builds a course in creative mode and marks its start and goal; the
 bot scans it and plays it with the learned router and the neo skill.
 

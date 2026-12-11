@@ -63,7 +63,7 @@ STARTUP_COMMANDS = [
 ]
 
 
-COMMAND_BLOCKS = {"enable-command-block": "true"}  # opt-in: the course builder's panel (bridge/builder_panel.js)
+COMMAND_BLOCKS = {"enable-command-block": "true"}  # opt-in: the course builder's panel (a local-only tool, not in the repository)
 
 
 def offline_uuid(name: str) -> str:
@@ -170,7 +170,7 @@ def main(argv=None):
     r = sub.add_parser("run", help="run the server in this console until you type stop")
     r.add_argument("--port", type=int, default=DEFAULT_PORT)
     r.add_argument("--command-blocks", action="store_true", help="command blocks on (the course builder's panel, "
-                                                                 "for run.cmd builder --no-server)")
+                                                                 "a local-only tool)")
     args = ap.parse_args(argv)
     if args.cmd == "accept-eula":
         if not args.agree:
