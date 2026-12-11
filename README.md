@@ -140,7 +140,8 @@ minimized) and run:
 run.cmd replay showcase --viewer YourMinecraftName --record runs\real-minecraft-videos
 ```
 
-`showcase` is a fixed mix from the archive (`parkour/mc_replay.py`
+`hard` plays every completed one-neo, two-neo, ice, shaped-block and level 4-5
+standard course (170, about 50 minutes) the same way. `showcase` is a fixed mix from the archive (`parkour/mc_replay.py`
 `SHOWCASE`, 27 completed courses: hand-designed, standard, obstacles, one and
 two neos, slime, water, ice, shaped blocks, ladders), and `--record` saves each
 course as its own video (`01_hand-designed-tour.mp4`, ...) with ffmpeg's capture

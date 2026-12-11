@@ -62,6 +62,17 @@ SHOWCASE = [
     ("skill-replays-live-65", "Ladders", lambda c: bool(c.get("ladders")), 2),
 ]
 
+# The "hard" set: every completed course of the hard kinds (0 = no limit); a course in two groups plays once.
+HARD = [
+    ("single41-live-skill-d4", "One neo", None, 0),
+    ("two53-live-skill-t1", "Two neos", None, 0),
+    ("skill-replays-live-65", "Ice", lambda c: bool(c.get("ice")), 0),
+    ("skill-replays-live-65", "Shaped blocks", lambda c: bool(c.get("shapes")), 0),
+    ("skill-replays-untrained-live", "Untrained shapes", lambda c: bool(c.get("shapes")), 0),
+    ("v2-live", "Hard standard", lambda c: c.get("level", 0) >= 4, 0),
+]
+SETS = {"showcase": SHOWCASE, "hard": HARD}
+
 
 def wrap(yaw: float) -> float:
     """Yaw in [-pi, pi), as the bot and the simulator keep it."""
@@ -134,12 +145,19 @@ def playlist(folder: Path, indices: list[int] | None = None, only: str = "all", 
     return {"source": str(folder), "items": items}
 
 
-def showcase() -> dict:
-    """The mixed ``SHOWCASE`` set from results/games/."""
-    items = []
-    for run, kind, keep, n in SHOWCASE:
-        items += playlist(GAMES / run, only="success", limit=n, kind=kind, keep=keep)["items"]
-    return {"source": "showcase (" + ", ".join(sorted({r for r, *_ in SHOWCASE})) + ")", "items": items}
+def showcase(name: str = "showcase") -> dict:
+    """A named set of completed courses from results/games/ (``SETS``: ``showcase`` or ``hard``)."""
+    items, seen = [], set()
+    for run, kind, keep, n in SETS[name]:
+        for it in playlist(GAMES / run, only="success", kind=kind, keep=keep)["items"]:
+            if (run, it["index"]) in seen:
+                continue
+            seen.add((run, it["index"]))
+            items.append(it)
+            n -= 1
+            if n == 0:
+                break
+    return {"source": name + " (" + ", ".join(sorted({r for r, *_ in SETS[name]})) + ")", "items": items}
 
 
 def video_name(n: int, item: dict) -> str:
@@ -221,7 +239,7 @@ def node_binary() -> str:
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("run", help="a recorded run folder, e.g. results/games/v2-live-showcase, or 'showcase' (SHOWCASE)")
+    ap.add_argument("run", help="a recorded run folder, e.g. results/games/v2-live-showcase, or a named set: 'showcase' (a mix) or 'hard' (every completed neo, two-neo, ice, shaped-block and level 4-5 course)")
     ap.add_argument("--viewer", default="", help="your Minecraft name: the bot waits for you to join, then starts")
     ap.add_argument("--courses", default="", help="course indices to play, in this order (e.g. 0,3,7); default all")
     ap.add_argument("--only", default="all", choices=("all", "success", "fail"), help="keep only these outcomes")
@@ -243,7 +261,7 @@ def main(argv=None) -> None:
         raise SystemExit("--record films your Minecraft window: give --viewer with your Minecraft name")
     if a.record and a.loop:
         raise SystemExit("--record and --loop do not go together")
-    plan = showcase() if a.run == "showcase" else playlist(Path(a.run), indices, a.only, a.limit)
+    plan = showcase(a.run) if a.run in SETS else playlist(Path(a.run), indices, a.only, a.limit)
     work = RUNS / f"mc-replay-{time.strftime('%Y%m%d-%H%M%S')}"
     work.mkdir(parents=True, exist_ok=True)
     (work / "playlist.json").write_text(json.dumps(plan))
