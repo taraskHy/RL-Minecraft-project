@@ -157,9 +157,9 @@ function overviewCamera (c) {
   let dx = g[0] - s[0]; let dz = g[2] - s[2]
   const len = Math.hypot(dx, dz) || 1
   dx /= len; dz /= len
-  const side = 0.7 * span + 6 // across the course's direction
-  const back = 0.25 * span // and a little behind its start
-  const cam = [mid[0] - dz * side - dx * back, hi[1] + 0.45 * span + 4, mid[2] + dx * side - dz * back]
+  const side = 0.35 * span + 4 // across the course's direction, close enough to see the player
+  const back = 0.1 * span // and a little behind its start
+  const cam = [mid[0] - dz * side - dx * back, hi[1] + 0.2 * span + 3, mid[2] + dx * side - dz * back]
   const v = [mid[0] - cam[0], mid[1] - cam[1], mid[2] - cam[2]]
   const yaw = Math.atan2(-v[0], v[2]) * 180 / Math.PI
   const pitch = -Math.atan2(v[1], Math.hypot(v[0], v[2])) * 180 / Math.PI
