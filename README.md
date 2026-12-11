@@ -120,7 +120,7 @@ played back in the real game, for a demo or to film it:
 
 ```bat
 run.cmd replay results\games\v2-live-showcase --viewer YourMinecraftName
-run.cmd replay results\games\v2-live --courses 0,12,40 --camera follow --speed 0.5
+run.cmd replay results\games\v2-live --courses "0,12,40" --camera follow --speed 0.5
 ```
 
 The local server starts, you join `127.0.0.1:25570` with Minecraft Java 1.21.4
