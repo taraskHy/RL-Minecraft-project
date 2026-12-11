@@ -37,6 +37,7 @@ import re
 import shutil
 import sys
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -44,8 +45,11 @@ from .env import YAW_STEPS_DEG
 from .paths import BRIDGE, NODE, RUNS
 
 STYLES = ("grass", "stone", "rainbow")
-CAMERAS = ("overview", "follow", "free")
+CAMERAS = ("chase", "overview", "follow", "free")
 GAMES = Path(__file__).resolve().parents[1] / "results" / "games"
+ROUTER_JSON = Path(__file__).resolve().parents[1] / "results" / "routing" / "router_policy.json"  # the shipped router
+SHAPE_TOP = {s["name"]: max(b[4] for b in s["boxes"])
+             for s in json.loads((Path(__file__).resolve().parents[1] / "configs" / "block_shapes.json").read_text())["shapes"]}
 
 # The "showcase" set: (recording, kind shown in the title and file name, course filter, how many).
 # Completed courses only, the first ones in course order that pass the filter.
@@ -63,13 +67,13 @@ SHOWCASE = [
 ]
 
 # The "hard" set: every completed course of the hard kinds (0 = no limit); a course in two groups plays once.
-HARD = [
-    ("single41-live-skill-d4", "One neo", None, 0),
-    ("two53-live-skill-t1", "Two neos", None, 0),
+HARD = [  # neo, two-neo and standard: the runs where the learned router chose the route (its decisions are shown)
+    ("single41-live-skill-d4-router", "One neo", None, 0),
+    ("two53-live-skill-t1-router", "Two neos", None, 0),
+    ("../routing/route_live", "Hard standard", lambda c: c.get("level", 0) >= 4, 0),
     ("skill-replays-live-65", "Ice", lambda c: bool(c.get("ice")), 0),
     ("skill-replays-live-65", "Shaped blocks", lambda c: bool(c.get("shapes")), 0),
     ("skill-replays-untrained-live", "Untrained shapes", lambda c: bool(c.get("shapes")), 0),
-    ("v2-live", "Hard standard", lambda c: c.get("level", 0) >= 4, 0),
 ]
 SETS = {"showcase": SHOWCASE, "hard": HARD}
 
@@ -82,8 +86,12 @@ def wrap(yaw: float) -> float:
 def load_recording(folder: Path) -> tuple[list[dict], list[dict]]:
     """The courses and the episodes of a recorded run folder (``courses.json``, ``episodes.jsonl[.gz]``)."""
     folder = Path(folder)
-    courses = json.loads((folder / "courses.json").read_text())["courses"]
-    plain, packed = folder / "episodes.jsonl", folder / "episodes.jsonl.gz"
+    if folder.is_dir():
+        cfile, plain, packed = folder / "courses.json", folder / "episodes.jsonl", folder / "episodes.jsonl.gz"
+    else:  # a prefix, as results/routing/route_live: route_live_courses.json, route_live_episodes.jsonl.gz
+        cfile = folder.with_name(folder.name + "_courses.json")
+        plain, packed = (folder.with_name(folder.name + "_episodes.jsonl" + x) for x in ("", ".gz"))
+    courses = json.loads(cfile.read_text())["courses"]
     if plain.exists():
         text = plain.read_text()
     elif packed.exists():
@@ -93,6 +101,40 @@ def load_recording(folder: Path) -> tuple[list[dict], list[dict]]:
         raise SystemExit(f"{folder} has no episodes.jsonl or episodes.jsonl.gz")
     episodes = [json.loads(line) for line in text.splitlines() if line.strip()]
     return courses, episodes
+
+
+def summary_of(folder: Path) -> dict:
+    """The run's summary.json (or PREFIX_summary.json), {} if there is none."""
+    folder = Path(folder)
+    f = folder / "summary.json" if folder.is_dir() else folder.with_name(folder.name + "_summary.json")
+    return json.loads(f.read_text()) if f.exists() else {}
+
+
+def platform_reached(course: dict, episode: dict) -> list[int]:
+    """The highest platform reached before each tick's action (0 at the start), as the bot counts it
+    (``scripts/make_real_replays.py``): standing on a platform's top, beyond the last one reached."""
+    shapes = {int(k): v for k, v in (course.get("shapes") or {}).items()}
+    tops = [p[4] + SHAPE_TOP.get(shapes.get(k), 1.0) for k, p in enumerate(course["platforms"])]
+    cp, out = 0, [0]
+    for row in episode["traj"]:
+        x, y, z, on = row[0], row[1], row[2], row[6]
+        if on:
+            for k, (x0, x1, z0, z1, _) in enumerate(course["platforms"]):
+                if k > cp and abs(y - tops[k]) < 1e-6 and x + 0.3 > x0 and x - 0.3 < x1 + 1 and z + 0.3 > z0 and z - 0.3 < z1 + 1:
+                    cp = k
+        out.append(cp)
+    return out
+
+
+def skill_ticks(course: dict, episode: dict, cp_at: list[int]) -> str | None:
+    """Which network acted on each tick: "1" the skill, "0" the policy. The skill plays while the platform reached is
+    one of the course list's ``skill_cps`` (or, with the learned router, the run's ``skill_at``). Checked against the
+    run's own skill tick count; None when the run had no skill or the count differs."""
+    if "skill_ticks" not in episode:
+        return None
+    at = set(episode["skill_at"] if "skill_at" in episode else course.get("skill_cps") or [])
+    ctrl = "".join("1" if cp_at[t] in at else "0" for t in range(len(episode["actions"])))
+    return ctrl if ctrl.count("1") == episode["skill_ticks"] else None
 
 
 def frames(episode: dict) -> list[list[float]]:
@@ -134,15 +176,57 @@ def playlist(folder: Path, indices: list[int] | None = None, only: str = "all", 
             continue  # nothing was played on this course
         if keep is not None and not keep(courses[i]):
             continue
+        cp_at = platform_reached(courses[i], e)
         items.append({"index": i, "label": label(courses[i], e), "kind": kind, "run": Path(folder).name,
                       "result": e["result"], "ticks": e["ticks"],
                       "platform": e["cp"], "platforms": len(courses[i]["platforms"]),
-                      "course": courses[i], "frames": frames(e)})
+                      "course": courses[i], "frames": frames(e),
+                      "actions": e["actions"], "cp": cp_at, "skill": skill_ticks(courses[i], e, cp_at),
+                      "router": "plans" in e, "_episode": e})
         if limit and len(items) >= limit:
             break
     if not items:
         raise SystemExit("no episode matches; check --courses and --only")
+    summary = summary_of(folder)
+    for it in items:
+        it["policy_name"] = network_name(summary.get("checkpoint", "final_policy"))
+        it["skill_name"] = network_name(summary["skill"]) if summary.get("skill") else ""
+    if any(it["router"] for it in items):
+        add_router_decisions(items, summary)
+    for it in items:
+        del it["_episode"]
     return {"source": str(folder), "items": items}
+
+
+NETWORK_NAMES = {"final_policy": "Final policy", "combined_policy": "One network (all skills)", "neo_skill": "Neo skill",
+                 "slime_skill": "Slime skill", "water_skill": "Water skill", "posts_skill": "Posts skill"}
+
+
+def network_name(path: str) -> str:
+    """A shipped network's name for the screen, from its checkpoint path."""
+    stem = Path(path.replace("\\", "/")).stem
+    return NETWORK_NAMES.get(stem, stem.replace("_", " ").capitalize())
+
+
+def add_router_decisions(items: list[dict], summary: dict) -> None:
+    """The learned router's decisions and options at each one (bridge/router_trace.js), for the router-mode items;
+    kept only where they reproduce the run's recorded plans exactly."""
+    routed = [it for it in items if it["router"]]
+    cfg = {"blocked": summary["router_blocked"]} if summary.get("router_blocked", "drop") != "drop" else {}
+    job = {"router": str(ROUTER_JSON), "fill": summary.get("router_fill", "policy"), "cfg": cfg,
+           "items": [{"course": it["course"], "init": it["_episode"]["init"], "traj": it["_episode"]["traj"],
+                      "plans": it["_episode"]["plans"]} for it in routed]}
+    with tempfile.TemporaryDirectory() as tmp:
+        src, dst = Path(tmp) / "in.json", Path(tmp) / "out.json"
+        src.write_text(json.dumps(job))
+        subprocess.run([node_binary(), str(BRIDGE / "router_trace.js"), str(src), str(dst)], check=True, cwd=str(BRIDGE))
+        out = json.loads(dst.read_text())
+    for it, tr in zip(routed, out):
+        if tr["same"]:
+            it["decisions"] = tr["decisions"]
+        else:
+            it["router"] = False
+            print(f"router decisions of {it['run']} course {it['index']} differ from the recording: not shown", flush=True)
 
 
 def showcase(name: str = "showcase") -> dict:
@@ -244,12 +328,14 @@ def main(argv=None) -> None:
     ap.add_argument("--courses", default="", help="course indices to play, in this order (e.g. 0,3,7); default all")
     ap.add_argument("--only", default="all", choices=("all", "success", "fail"), help="keep only these outcomes")
     ap.add_argument("--limit", type=int, default=0, help="at most this many courses")
-    ap.add_argument("--camera", default="overview", choices=CAMERAS)
+    ap.add_argument("--camera", default="chase", choices=CAMERAS,
+                    help="chase: behind the bot, following it; overview: beside the course; follow: the bot's eyes")
     ap.add_argument("--style", default="grass", choices=STYLES,
                     help="block look: grass platforms, plain stone (as the live runs) or coloured concrete")
     ap.add_argument("--speed", type=float, default=1.0, help="playback speed (0.5 = half speed)")
     ap.add_argument("--pause", type=float, default=2.0, help="seconds on the start and on the last frame of each course")
     ap.add_argument("--no-titles", action="store_true", help="no course title and result on screen")
+    ap.add_argument("--no-overlay", action="store_true", help="no live overlay (router options, network, keys, progress)")
     ap.add_argument("--loop", action="store_true", help="start again after the last course (stop with Ctrl+C)")
     ap.add_argument("--record", default="", help="Windows: save each course as its own video in this folder")
     ap.add_argument("--port", type=int, default=25570)
@@ -273,7 +359,8 @@ def main(argv=None) -> None:
            "--port", str(a.port), "--username", BOT_NAME,
            "--origin", ",".join(map(str, COURSE_ORIGIN)), "--pad", ",".join(map(str, SPAWN_PAD)),
            "--camera", a.camera, "--style", a.style, "--speed", str(a.speed), "--pause", str(a.pause),
-           "--titles", "false" if a.no_titles else "true", "--loop", "true" if a.loop else "false",
+           "--titles", "false" if a.no_titles else "true",
+           "--overlay", "false" if a.no_overlay else "true", "--loop", "true" if a.loop else "false",
            "--viewer", a.viewer]
     if a.viewer:
         print(f"Join 127.0.0.1:{a.port} in Minecraft Java 1.21.4 as {a.viewer} to watch.", flush=True)

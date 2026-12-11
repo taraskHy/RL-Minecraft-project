@@ -91,3 +91,18 @@ def test_marks_start_and_stop_one_video_per_course(monkeypatch):
     starts = [c[1] for c in calls if c[0] == "start"]
     assert starts == ["01_v2-live-showcase-tour.mp4", "02_v2-live-showcase-sprint.mp4"]
     assert calls[1] == ("stop",)
+
+
+def test_router_decisions_match_the_recordings():
+    """The router's decisions rebuilt from the recorded states (bridge/router_trace.js) are the run's own plans,
+    with probabilities over the options it could choose; the network shown on screen adds up to the run's count."""
+    import shutil
+    if not shutil.which("node"):
+        pytest.skip("needs Node")
+    plan = playlist(GAMES / "two53-live-skill-t1-router", list(range(8)))
+    for it in plan["items"]:
+        assert it["router"] and it["decisions"], it["index"]
+        for d in it["decisions"]:
+            assert abs(sum(p for _, p in d["options"]) - 1) < 1e-9
+            assert d["chain"][0] in [r for r, _ in d["options"]]
+        assert it["skill"] is not None and set(it["skill"]) <= {"0", "1"}

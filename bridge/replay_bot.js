@@ -2,8 +2,8 @@
 // Plays saved recordings back in real Minecraft, for a player watching in their own client (parkour/mc_replay.py).
 //
 //   node replay_bot.js --playlist PLAYLIST.json [--port 25570] [--origin 0,80,0] [--pad -20,100,-20] [--viewer NAME]
-//        [--camera overview|follow|free] [--style grass|stone|rainbow] [--speed 1] [--pause 2] [--titles true]
-//        [--loop false]
+//        [--camera chase|overview|follow|free] [--style grass|stone|rainbow] [--speed 1] [--pause 2] [--titles true]
+//        [--overlay true] [--loop false]
 //
 // For each item of the playlist (a course and the frames of one recorded episode): move to the spawn pad, clear the
 // course area, build the course with /fill (as bridge/parkour_bot.js builds it, with a choice of looks), /tp onto
@@ -11,6 +11,13 @@
 // to the server every tick, so other players see an ordinary player running, sprinting and jumping. Between two
 // recorded ticks the position is interpolated, which keeps slow motion (--speed below 1) smooth. Nothing here acts
 // or decides: the run on screen is the recorded one. This file does not touch the live bot (bridge/parkour_bot.js).
+//
+// Camera: --camera chase (the default) moves an invisible armor stand behind the bot every tick, facing where it is
+// heading, and the viewer spectates it; overview places the viewer beside the course; follow, the bot's own eyes.
+// Overlay (--overlay): what the networks did, from the recording. At each of the learned router's decisions,
+// floating labels over the platforms it could choose with the probability it gave each (bridge/router_trace.js;
+// the chosen one green, with particles); on the action bar the network acting this tick and the keys it pressed;
+// a boss bar with the platforms reached and how the route is chosen (the router, or the course list).
 
 const fs = require('fs')
 const path = require('path')
@@ -27,7 +34,7 @@ function stateString (name) {
 }
 
 function parseArgs (argv) {
-  const a = { port: 25570, host: '127.0.0.1', origin: '0,80,0', pad: '-20,100,-20', username: 'ParkourBot', viewer: '', camera: 'overview', style: 'grass', speed: 1, pause: 2, titles: 'true', loop: 'false' }
+  const a = { port: 25570, host: '127.0.0.1', origin: '0,80,0', pad: '-20,100,-20', username: 'ParkourBot', viewer: '', camera: 'chase', style: 'grass', speed: 1, pause: 2, titles: 'true', overlay: 'true', loop: 'false' }
   for (let i = 2; i < argv.length; i += 2) {
     const k = argv[i].replace(/^--/, '').replace(/-([a-z])/g, (_, c) => c.toUpperCase())
     a[k] = argv[i + 1]
@@ -36,6 +43,7 @@ function parseArgs (argv) {
   a.speed = Number(a.speed)
   a.pause = Number(a.pause)
   a.titles = a.titles === 'true'
+  a.overlay = a.overlay === 'true'
   a.loop = a.loop === 'true'
   a.origin = a.origin.split(',').map(Number)
   a.pad = a.pad.split(',').map(Number)
@@ -166,8 +174,146 @@ function overviewCamera (c) {
   return [cam[0] + OX, cam[1] + OY, cam[2] + OZ, yaw, pitch]
 }
 
-async function placeCamera (c) {
+// ---- Chase camera and overlay --------------------------------------------------------------------------------------
+
+const CAM = 'rlcam' // the camera entity's tag
+const LABEL = 'rllabel' // the option labels' tag
+const cam = { pos: null, h: null }
+const rectCentre = r => [(r[0] + r[1] + 1) / 2, r[4] + 1, (r[2] + r[3] + 1) / 2]
+const same = (a, b) => a && b && a.every((v, i) => v === b[i])
+const f2 = v => v.toFixed(2)
+const fire = cmd => bot.chat(cmd) // per-tick commands: not awaited (the bot is an operator: no chat-rate limit)
+
+// The decision in force at tick i (the last one made at or before it), or null.
+function decisionAt (item, i) {
+  let d = null
+  for (const x of item.decisions || []) { if (x.tick <= i) d = x; else break }
+  return d
+}
+
+// Where the bot is heading at tick i: the router's chosen platform, or the course list's next one.
+function heading (item, i) {
+  const d = decisionAt(item, i)
+  if (d && d.chain.length) return rectCentre(d.chain[0])
+  const ps = item.course.platforms
+  return rectCentre(ps[Math.min(item.cp[Math.min(i, item.cp.length - 1)] + 1, ps.length - 1)])
+}
+
+function cameraStep (item, i, snap) {
+  const f = item.frames[Math.min(i, item.frames.length - 1)]
+  const t = heading(item, i)
+  let hx = t[0] - f[0]; let hz = t[2] - f[2]
+  const hn = Math.hypot(hx, hz)
+  if (hn > 0.5) { hx /= hn; hz /= hn } else if (cam.h) { [hx, hz] = cam.h } else { hx = -Math.sin(f[3]); hz = -Math.cos(f[3]) }
+  if (snap || !cam.h) cam.h = [hx, hz]
+  else {
+    cam.h = [cam.h[0] + 0.08 * (hx - cam.h[0]), cam.h[1] + 0.08 * (hz - cam.h[1])]
+    const n = Math.hypot(cam.h[0], cam.h[1]) || 1
+    cam.h = [cam.h[0] / n, cam.h[1] / n]
+  }
+  const want = [f[0] - 6.5 * cam.h[0], f[1] + 3.2, f[2] - 6.5 * cam.h[1]]
+  cam.pos = snap || !cam.pos ? want : cam.pos.map((v, k) => v + 0.2 * (want[k] - v))
+  const look = [f[0] + 2.5 * cam.h[0], f[1] + 0.6, f[2] + 2.5 * cam.h[1]]
+  const v = look.map((x, k) => x - cam.pos[k])
+  const yaw = Math.atan2(-v[0], v[2]) * 180 / Math.PI
+  const pitch = -Math.atan2(v[1], Math.hypot(v[0], v[2])) * 180 / Math.PI
+  fire(`/tp @e[tag=${CAM},limit=1] ${f2(cam.pos[0] + OX)} ${f2(cam.pos[1] + OY)} ${f2(cam.pos[2] + OZ)} ${yaw.toFixed(1)} ${pitch.toFixed(1)}`)
+}
+
+function label (r, txt, color) {
+  const [x, y, z] = rectCentre(r)
+  fire(`/summon text_display ${f2(x + OX)} ${f2(y + OY + 1.4)} ${f2(z + OZ)} {Tags:["${LABEL}"],billboard:"center",see_through:1b,` +
+    `text:'${JSON.stringify({ text: txt, color, bold: true })}',transformation:[1.8f,0f,0f,0f,0f,1.8f,0f,0f,0f,0f,1.8f,0f,0f,0f,0f,1f]}`)
+}
+
+function sparkle (r, particle, count) {
+  const [x, y, z] = rectCentre(r)
+  fire(`/particle minecraft:${particle} ${f2(x + OX)} ${f2(y + OY + 0.3)} ${f2(z + OZ)} ${f2((r[1] - r[0] + 1) / 3)} 0.15 ${f2((r[3] - r[2] + 1) / 3)} 0 ${count} force`)
+}
+
+const KEYS = a => [a[0] === 2 ? 'W' : a[0] === 0 ? 'S' : '', a[1] === 0 ? 'A' : a[1] === 2 ? 'D' : '',
+  a[3] === 1 ? 'Sprint' : '', a[2] === 1 ? 'Jump' : ''].filter(Boolean).join(' + ') || 'no keys'
+const YAW = [-20, -6, -1.5, 0, 1.5, 6, 20]
+
+function networkAt (item, i) {
+  return item.skill && item.skill[Math.min(i, item.skill.length - 1)] === '1' ? item.skill_name : item.policy_name
+}
+
+// Called once per recorded tick i (0 = the start) while the course plays.
+function overlayStep (item, i, state) {
+  const ps = item.course.platforms
+  const net = networkAt(item, i)
+  const isSkill = net === item.skill_name && !!item.skill_name
+  const color = isSkill ? 'gold' : 'aqua'
+  if (net !== state.net) {
+    if (state.net !== null && args.titles) {
+      fire('/title @a times 0 30 8')
+      fire(`/title @a subtitle ${JSON.stringify({ text: `${net} takes over`, color })}`)
+      fire('/title @a title ""') // shows the subtitle set just before it
+    }
+    fire(`/bossbar set rl:run color ${isSkill ? 'yellow' : 'blue'}`)
+    state.net = net
+  }
+  const cp = item.cp[Math.min(i, item.cp.length - 1)]
+  const d = item.decisions ? decisionAt(item, i) : null
+  if (d && d !== state.decision) { // a new decision: label every option with the router's probability
+    state.decision = d
+    fire(`/kill @e[tag=${LABEL}]`)
+    for (const [r, p] of d.options) {
+      const chosen = d.chain.length && same(r, d.chain[0])
+      label(r, `${chosen ? '\u25B6 ' : ''}${Math.round(p * 100)}%`, chosen ? 'green' : p >= 0.1 ? 'yellow' : 'gray')
+    }
+  }
+  if (!item.decisions && cp !== state.cp && cp + 1 < ps.length) { // course list: the next platform it names
+    fire(`/kill @e[tag=${LABEL}]`)
+    label(ps[cp + 1], 'next', 'white')
+  }
+  if (cp !== state.cp || d !== state.shownDecision) {
+    state.cp = cp
+    state.shownDecision = d
+    const route = item.decisions ? 'route: learned router network' : 'route: course list'
+    const pick = d && d.chain.length ? d.options.find(o => same(o[0], d.chain[0])) : null
+    const extra = pick ? ` · picked ${Math.round(pick[1] * 100)}% of ${d.options.length} option${d.options.length === 1 ? '' : 's'}` : ''
+    fire(`/bossbar set rl:run name ${JSON.stringify({ text: `Platform ${cp} of ${ps.length - 1} · ${route}${extra}` })}`)
+    fire(`/bossbar set rl:run value ${cp}`)
+  }
+  if (i % 4 === 0) { // the chosen platform glitters, the platforms planned after it faintly
+    const chain = d ? d.chain : (cp + 1 < ps.length ? [ps[cp + 1]] : [])
+    chain.forEach((r, k) => sparkle(r, k === 0 ? 'happy_villager' : 'end_rod', k === 0 ? 6 : 1))
+  }
+  if (i % 2 === 0 && i < item.actions.length) {
+    const a = item.actions[i]
+    const turn = YAW[a[4]] ? `   turn ${YAW[a[4]] > 0 ? '+' : ''}${YAW[a[4]]}\u00B0` : ''
+    fire(`/title @a actionbar ${JSON.stringify([{ text: net, color, bold: true }, { text: `   ${KEYS(a)}${turn}`, color: 'white' }])}`)
+  }
+}
+
+async function overlayStart (item) {
+  await chatCommand(`/kill @e[tag=${LABEL}]`)
+  await chatCommand('/bossbar add rl:run ""')
+  await chatCommand('/bossbar set rl:run players @a')
+  await chatCommand(`/bossbar set rl:run max ${Math.max(1, item.course.platforms.length - 1)}`)
+  await chatCommand('/bossbar set rl:run value 0')
+  await chatCommand('/bossbar set rl:run visible true')
+}
+
+async function overlayEnd () {
+  await chatCommand(`/kill @e[tag=${LABEL}]`)
+  await chatCommand('/bossbar set rl:run visible false')
+}
+
+async function placeCamera (c, item) {
   if (!args.viewer || args.camera === 'free') return
+  if (args.camera === 'chase') {
+    const f = item.frames[0]
+    await chatCommand(`/kill @e[tag=${CAM}]`)
+    await chatCommand(`/summon armor_stand ${f2(f[0] + OX)} ${f2(f[1] + OY + 3)} ${f2(f[2] + OZ)} {Tags:["${CAM}"],Invisible:1b,Marker:1b,NoGravity:1b,Invulnerable:1b}`)
+    await sleep(100)
+    cameraStep(item, 0, true)
+    await sleep(100)
+    await chatCommand(`/spectate @e[tag=${CAM},limit=1] ${args.viewer}`)
+    return
+  }
   if (args.camera === 'follow') {
     await chatCommand(`/spectate ${args.username} ${args.viewer}`)
     return
@@ -194,13 +340,15 @@ function show (a, b, t) {
 }
 
 // Plays the frames in real time (divided by --speed); Mineflayer sends whatever position is current every tick.
-function playFrames (frames) {
+function playFrames (frames, onTick) {
   const tick = TICK_MS / args.speed
   const t0 = Date.now()
+  let done = -1
   return new Promise(resolve => {
     const timer = setInterval(() => {
       const f = (Date.now() - t0) / tick
       const i = Math.floor(f)
+      if (onTick && Math.min(i, frames.length - 1) > done) { done = Math.min(i, frames.length - 1); onTick(done) }
       if (i >= frames.length - 1) {
         const last = frames[frames.length - 1]
         show(last, last, 0)
@@ -225,7 +373,8 @@ async function playItem (item, n, total) {
   await waitFor(() => bot.entity.position.distanceTo(new Vec3(f0[0] + OX, f0[1] + OY, f0[2] + OZ)) < 1e-3, 10000, 'teleport')
   bot.physicsEnabled = false
   show(f0, f0, 0)
-  await placeCamera(c)
+  await placeCamera(c, item)
+  if (args.overlay) await overlayStart(item)
   log(`film-start ${n - 1}`) // parkour/mc_replay.py --record starts this course's video here
   await sleep(1000) // the camera has arrived and the recorder is running before the title shows
   if (args.titles) {
@@ -237,7 +386,11 @@ async function playItem (item, n, total) {
   await sleep(args.pause * 1000)
   corrections = 0
   playing = true
-  await playFrames(item.frames)
+  const state = { net: null, cp: -1, decision: null, shownDecision: undefined }
+  await playFrames(item.frames, i => {
+    if (args.camera === 'chase' && args.viewer) cameraStep(item, i, false)
+    if (args.overlay) overlayStep(item, i, state)
+  })
   playing = false
   const seconds = (item.ticks * TICK_MS / 1000).toFixed(2)
   const done = item.result === 'success'
@@ -246,6 +399,7 @@ async function playItem (item, n, total) {
   log(`${item.label} (course ${item.index}): ${message}` + (corrections ? `; the server moved the bot ${corrections} times` : ''))
   await sleep(args.pause * 1000)
   log(`film-end ${n - 1}`)
+  if (args.overlay) await overlayEnd()
 }
 
 bot._client.on('position', () => { if (playing) corrections++ }) // the server disagreed with a sent position

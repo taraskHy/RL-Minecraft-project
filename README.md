@@ -126,8 +126,14 @@ run.cmd replay results\games\v2-live --courses 0,12,40 --camera follow --speed 0
 The local server starts, you join `127.0.0.1:25570` with Minecraft Java 1.21.4
 and are put in spectator mode, and the bot builds each recorded course and
 retraces the recorded run tick by tick (the outcome is the recorded one; nothing
-is re-simulated). Options: `--camera overview|follow|free` (beside the course,
-the bot's own eyes, or wherever you fly), `--style grass|stone|rainbow`,
+is re-simulated). By default the camera chases the bot, and an overlay shows
+what the networks did: at each decision of the learned router, a label over
+every platform it could choose with the probability it gave it (rebuilt from
+the recorded states by `bridge/router_trace.js`, and shown only where that
+reproduces the run's own recorded plans), the network acting on each tick (the
+final policy or a skill) and the keys it pressed, and a bar with the platforms
+reached. Options: `--camera chase|overview|follow|free` (behind the bot,
+beside the course, the bot's own eyes, or wherever you fly), `--no-overlay`, `--style grass|stone|rainbow`,
 `--only success|fail`, `--limit N`, `--speed` (0.5 is half speed), `--loop`,
 `--no-titles`. Record the screen with OBS or the Xbox Game Bar (Win+Alt+R); F1
 hides Minecraft's interface. `results/real_replays.html` lists the recordings
@@ -140,8 +146,9 @@ minimized) and run:
 run.cmd replay showcase --viewer YourMinecraftName --record runs\real-minecraft-videos
 ```
 
-`hard` plays every completed one-neo, two-neo, ice, shaped-block and level 4-5
-standard course (170, about 50 minutes) the same way. `showcase` is a fixed mix from the archive (`parkour/mc_replay.py`
+`hard` plays every completed one-neo, two-neo and level 4-5 standard course of
+the learned router's runs, and every completed ice and shaped-block course
+(169, about 50 minutes), the same way. `showcase` is a fixed mix from the archive (`parkour/mc_replay.py`
 `SHOWCASE`, 27 completed courses: hand-designed, standard, obstacles, one and
 two neos, slime, water, ice, shaped blocks, ladders), and `--record` saves each
 course as its own video (`01_hand-designed-tour.mp4`, ...) with ffmpeg's capture
