@@ -153,6 +153,21 @@ the learned router's runs, and every completed ice and shaped-block course
 two neos, slime, water, ice, shaped blocks, ladders), and `--record` saves each
 course as its own video (`01_hand-designed-tour.mp4`, ...) with ffmpeg's capture
 of the Minecraft window (Windows; ffmpeg from `imageio-ffmpeg` or the PATH).
+Set Minecraft's Video Settings > Inactivity FPS Limit to "Minimized" first:
+with "AFK" the game drops to 10 fps after 10 minutes without input.
+
+To choose what to film, photograph the courses first:
+
+```bat
+run.cmd replay gallery --viewer YourMinecraftName --photos runs\course-gallery
+```
+
+`gallery` is every completed course of the sets above plus slime, water,
+ladders, hard obstacles and the hand-designed ones (301). Each is built and
+photographed from three angles with the recorded path drawn in red, and
+`runs\course-gallery\index.html` shows them all with filters and a pick box.
+Its "Download picks.txt" gives a list that `run.cmd replay picks.txt ...`
+plays (and `--record` films) exactly.
 
 ## Quick start (Linux or macOS, CPU only)
 

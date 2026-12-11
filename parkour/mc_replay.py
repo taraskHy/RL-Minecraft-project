@@ -33,6 +33,7 @@ import argparse
 import gzip
 import json
 import math
+import os
 import re
 import shutil
 import sys
@@ -75,7 +76,15 @@ HARD = [  # neo, two-neo and standard: the runs where the learned router chose t
     ("skill-replays-live-65", "Shaped blocks", lambda c: bool(c.get("shapes")), 0),
     ("skill-replays-untrained-live", "Untrained shapes", lambda c: bool(c.get("shapes")), 0),
 ]
-SETS = {"showcase": SHOWCASE, "hard": HARD}
+# The "gallery" set: every completed course worth a look, photographed by --photos for picking what to record.
+GALLERY = HARD + [
+    ("../routing/route_live_obstacles", "Hard obstacles", lambda c: c.get("level", 0) >= 4, 0),
+    ("slime56-live-skill-sp3c", "Slime", None, 0),
+    ("water101-live-skill-w1-u300", "Water", None, 0),
+    ("skill-replays-live-65", "Ladders", lambda c: bool(c.get("ladders")), 0),
+    ("v2-live-showcase", "Hand-designed", None, 0),
+]
+SETS = {"showcase": SHOWCASE, "hard": HARD, "gallery": GALLERY}
 
 
 def wrap(yaw: float) -> float:
@@ -101,6 +110,14 @@ def load_recording(folder: Path) -> tuple[list[dict], list[dict]]:
         raise SystemExit(f"{folder} has no episodes.jsonl or episodes.jsonl.gz")
     episodes = [json.loads(line) for line in text.splitlines() if line.strip()]
     return courses, episodes
+
+
+def run_spec(folder: Path) -> str:
+    """How a picks file names this recording: relative to results/games/ (../routing/PREFIX for the router's)."""
+    try:
+        return Path(os.path.relpath(Path(folder).resolve(), GAMES.resolve())).as_posix()
+    except ValueError:  # another drive
+        return str(folder)
 
 
 def summary_of(folder: Path) -> dict:
@@ -178,6 +195,7 @@ def playlist(folder: Path, indices: list[int] | None = None, only: str = "all", 
             continue
         cp_at = platform_reached(courses[i], e)
         items.append({"index": i, "label": label(courses[i], e), "kind": kind, "run": Path(folder).name,
+                      "run_spec": run_spec(folder),
                       "result": e["result"], "ticks": e["ticks"],
                       "platform": e["cp"], "platforms": len(courses[i]["platforms"]),
                       "course": courses[i], "frames": frames(e),
@@ -242,6 +260,18 @@ def showcase(name: str = "showcase") -> dict:
             if n == 0:
                 break
     return {"source": name + " (" + ", ".join(sorted({r for r, *_ in SETS[name]})) + ")", "items": items}
+
+
+def picks(path: Path) -> dict:
+    """The courses listed in a picks file (the gallery's "Download picks"): one per line, RUN<TAB>INDEX<TAB>KIND, RUN as
+    in ``SETS`` (a folder under results/games/, or ../routing/PREFIX)."""
+    items = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        run, index, kind = (line.split("\t") + ["", ""])[:3]
+        items += playlist(GAMES / run, [int(index)], kind=kind)["items"]
+    return {"source": f"picks from {path}", "items": items}
 
 
 def video_name(n: int, item: dict) -> str:
@@ -311,6 +341,44 @@ class Recorder:
         self.proc = None
 
 
+class Photographer:
+    """Single-frame captures of the Minecraft window for the gallery (``--photos``)."""
+
+    def __init__(self, folder: Path):
+        self.folder = Path(folder)
+        (self.folder / "img").mkdir(parents=True, exist_ok=True)
+        self.ffmpeg = ffmpeg_binary()
+
+    def shoot(self, n: int, k: int) -> None:
+        out = self.folder / "img" / f"{n + 1:03d}_{k}.jpg"
+        subprocess.run([self.ffmpeg, "-y", "-loglevel", "error", "-f", "gdigrab", "-draw_mouse", "0",
+                        "-i", f"title={minecraft_window()}", "-frames:v", "1", "-vf", "scale=1280:-2", "-q:v", "4",
+                        str(out)], timeout=30)
+
+
+ANGLES = ("from the side", "from behind the start", "from above")
+
+
+def write_gallery(folder: Path, plan: dict) -> Path:
+    """folder/index.html: a card per course with its photos (img/NNN_K.jpg), its facts and a pick box; the picks
+    download as picks.txt for ``run.cmd replay picks.txt --viewer NAME --record DIR``."""
+    cards = []
+    for n, it in enumerate(plan["items"]):
+        decisions = it.get("decisions") or []
+        cards.append({
+            "n": n + 1, "kind": it["kind"], "label": it["label"], "run": it["run_spec"], "index": it["index"],
+            "level": it["course"].get("level", 0), "jumps": len(it["course"]["platforms"]) - 1,
+            "seconds": round(it["ticks"] / 20, 2), "router": bool(decisions),
+            "choices": sum(1 for d in decisions if len(d["options"]) > 1),
+            "skill": it.get("skill_name") if it.get("skill") and "1" in it["skill"] else "",
+            "imgs": [f"img/{n + 1:03d}_{k}.jpg" for k in range(len(ANGLES))]})
+    html = (Path(__file__).resolve().parents[1] / "scripts" / "course_gallery_template.html").read_text(encoding="utf-8")
+    out = Path(folder) / "index.html"
+    out.write_text(html.replace("__CARDS__", json.dumps(cards)).replace("__ANGLES__", json.dumps(ANGLES)),
+                   encoding="utf-8")
+    return out
+
+
 def node_binary() -> str:
     """The portable Node from setup.cmd on Windows, else ``node`` on the PATH."""
     if NODE.exists():
@@ -338,21 +406,32 @@ def main(argv=None) -> None:
     ap.add_argument("--no-overlay", action="store_true", help="no live overlay (router options, network, keys, progress)")
     ap.add_argument("--loop", action="store_true", help="start again after the last course (stop with Ctrl+C)")
     ap.add_argument("--record", default="", help="Windows: save each course as its own video in this folder")
+    ap.add_argument("--photos", default="", help="Windows: photograph each course from a few angles into this folder "
+                                                 "and write a gallery page there (index.html) to pick courses from")
     ap.add_argument("--port", type=int, default=25570)
     ap.add_argument("--no-server", action="store_true", help="use a server already running on --port")
     a = ap.parse_args(argv)
 
     indices = [int(x) for x in a.courses.split(",") if x.strip()] if a.courses else None
-    if a.record and not a.viewer:
+    if a.photos and a.record:
+        raise SystemExit("--photos and --record are separate runs")
+    if (a.record or a.photos) and not a.viewer:
         raise SystemExit("--record films your Minecraft window: give --viewer with your Minecraft name")
     if a.record and a.loop:
         raise SystemExit("--record and --loop do not go together")
-    plan = showcase(a.run) if a.run in SETS else playlist(Path(a.run), indices, a.only, a.limit)
+    if a.run in SETS:
+        plan = showcase(a.run)
+    elif a.run.endswith(".txt"):
+        plan = picks(Path(a.run))
+    else:
+        plan = playlist(Path(a.run), indices, a.only, a.limit)
     work = RUNS / f"mc-replay-{time.strftime('%Y%m%d-%H%M%S')}"
     work.mkdir(parents=True, exist_ok=True)
     (work / "playlist.json").write_text(json.dumps(plan))
     print(f"{len(plan['items'])} recorded courses from {plan['source']}", flush=True)
-    recorder = Recorder(Path(a.record)) if a.record else None
+    recorder = Recorder(Path(a.record)) if a.record else Photographer(Path(a.photos)) if a.photos else None
+    if a.photos:
+        print("gallery page: " + str(write_gallery(Path(a.photos), plan)), flush=True)
 
     from .server import BOT_NAME, COURSE_ORIGIN, SPAWN_PAD, Server
     cmd = [node_binary(), str(BRIDGE / "replay_bot.js"), "--playlist", str(work / "playlist.json"),
@@ -360,7 +439,8 @@ def main(argv=None) -> None:
            "--origin", ",".join(map(str, COURSE_ORIGIN)), "--pad", ",".join(map(str, SPAWN_PAD)),
            "--camera", a.camera, "--style", a.style, "--speed", str(a.speed), "--pause", str(a.pause),
            "--titles", "false" if a.no_titles else "true",
-           "--overlay", "false" if a.no_overlay else "true", "--loop", "true" if a.loop else "false",
+           "--overlay", "false" if a.no_overlay or a.photos else "true",
+           "--photos", "true" if a.photos else "false", "--loop", "true" if a.loop else "false",
            "--viewer", a.viewer]
     if a.viewer:
         print(f"Join 127.0.0.1:{a.port} in Minecraft Java 1.21.4 as {a.viewer} to watch.", flush=True)
@@ -374,22 +454,26 @@ def main(argv=None) -> None:
             print("stopped", flush=True)
 
 
-def run_bot(cmd: list[str], plan: dict, recorder: Recorder | None) -> None:
+def run_bot(cmd: list[str], plan: dict, recorder: "Recorder | Photographer | None") -> None:
     """Runs the replay bot, echoing its log; with a recorder, its ``film-start N`` / ``film-end N`` marks start and
     stop one video per course."""
     proc = subprocess.Popen(cmd, cwd=str(BRIDGE), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     try:
         for line in proc.stdout:
             print(line, end="", flush=True)
+            shot = re.match(r"\[replay\] photo (\d+) (\d+)", line)
+            if shot and isinstance(recorder, Photographer):
+                recorder.shoot(int(shot.group(1)), int(shot.group(2)))
+                continue
             m = re.match(r"\[replay\] film-(start|end) (\d+)", line)
-            if m and recorder:
+            if m and isinstance(recorder, Recorder):
                 n = int(m.group(2))
                 if m.group(1) == "start":
                     recorder.start(video_name(n + 1, plan["items"][n]))
                 else:
                     recorder.stop()
     finally:
-        if recorder:
+        if isinstance(recorder, Recorder):
             recorder.stop()
         if proc.poll() is None:
             proc.terminate()

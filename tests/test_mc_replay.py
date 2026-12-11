@@ -76,7 +76,10 @@ def test_marks_start_and_stop_one_video_per_course(monkeypatch):
 
     calls = []
 
-    class FakeRecorder:
+    class FakeRecorder(mc_replay.Recorder):
+        def __init__(self):
+            pass
+
         def start(self, name):
             calls.append(("start", name))
 
@@ -106,3 +109,19 @@ def test_router_decisions_match_the_recordings():
             assert abs(sum(p for _, p in d["options"]) - 1) < 1e-9
             assert d["chain"][0] in [r for r, _ in d["options"]]
         assert it["skill"] is not None and set(it["skill"]) <= {"0", "1"}
+
+
+def test_picks_file_round_trip(tmp_path):
+    """A gallery picks file (RUN, INDEX, KIND per line) plays exactly those courses, router recordings included."""
+    from parkour.mc_replay import picks
+    f = tmp_path / "picks.txt"
+    f.write_text("# header\nv2-live-showcase\t2\tHand-designed\n../routing/route_live\t55\tHard standard\n")
+    items = picks(f)["items"]
+    assert [(it["run_spec"], it["index"], it["kind"]) for it in items] == [
+        ("v2-live-showcase", 2, "Hand-designed"), ("../routing/route_live", 55, "Hard standard")]
+
+
+def test_gallery_page(tmp_path):
+    from parkour.mc_replay import playlist as pl, write_gallery
+    page = write_gallery(tmp_path, pl(RUN)).read_text(encoding="utf-8")
+    assert "__CARDS__" not in page and '"img/001_0.jpg"' in page

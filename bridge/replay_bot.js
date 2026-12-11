@@ -3,7 +3,7 @@
 //
 //   node replay_bot.js --playlist PLAYLIST.json [--port 25570] [--origin 0,80,0] [--pad -20,100,-20] [--viewer NAME]
 //        [--camera chase|overview|follow|free] [--style grass|stone|rainbow] [--speed 1] [--pause 2] [--titles true]
-//        [--overlay true] [--loop false]
+//        [--overlay true] [--loop false] [--photos false]
 //
 // For each item of the playlist (a course and the frames of one recorded episode): move to the spawn pad, clear the
 // course area, build the course with /fill (as bridge/parkour_bot.js builds it, with a choice of looks), /tp onto
@@ -44,6 +44,7 @@ function parseArgs (argv) {
   a.pause = Number(a.pause)
   a.titles = a.titles === 'true'
   a.overlay = a.overlay === 'true'
+  a.photos = a.photos === 'true'
   a.loop = a.loop === 'true'
   a.origin = a.origin.split(',').map(Number)
   a.pad = a.pad.split(',').map(Number)
@@ -422,6 +423,62 @@ async function playItem (item, n, total) {
   if (args.overlay) await overlayEnd()
 }
 
+// --photos: no playback; each course is built and shown from a few angles with the recorded path drawn in particles,
+// and a "photo N K" line asks parkour/mc_replay.py to capture the window (the gallery page).
+function photoCameras (c) {
+  const cells = c.platforms.map(([x0, x1, z0, z1, y]) => [(x0 + x1) / 2 + 0.5, y + 1, (z0 + z1) / 2 + 0.5])
+  const lo = [0, 1, 2].map(i => Math.min(...cells.map(p => p[i])))
+  const hi = [0, 1, 2].map(i => Math.max(...cells.map(p => p[i])))
+  const mid = [0, 1, 2].map(i => (lo[i] + hi[i]) / 2)
+  const span = Math.max(hi[0] - lo[0], hi[2] - lo[2], 6)
+  const s = cells[0]; const g = cells[cells.length - 1]
+  let dx = g[0] - s[0]; let dz = g[2] - s[2]
+  const len = Math.hypot(dx, dz) || 1
+  dx /= len; dz /= len
+  const aim = (cam, at) => {
+    const v = [at[0] - cam[0], at[1] - cam[1], at[2] - cam[2]]
+    return [cam[0] + OX, cam[1] + OY, cam[2] + OZ, Math.atan2(-v[0], v[2]) * 180 / Math.PI, -Math.atan2(v[1], Math.hypot(v[0], v[2])) * 180 / Math.PI]
+  }
+  return [
+    aim([mid[0] - dz * (0.75 * span + 6), hi[1] + 0.35 * span + 4, mid[2] + dx * (0.75 * span + 6)], mid), // the side
+    aim([s[0] - dx * 7, s[1] + 5, s[2] - dz * 7], [mid[0], lo[1], mid[2]]), // behind the start, along the course
+    aim([mid[0] - dx * 0.25 * span, hi[1] + 0.9 * span + 8, mid[2] - dz * 0.25 * span], mid) // high above
+  ]
+}
+
+function drawPath (frames) {
+  for (let i = 0; i < frames.length; i += 2) {
+    const f = frames[i]
+    fire(`/particle minecraft:dust{color:[1.0,0.15,0.1],scale:1.6} ${f2(f[0] + OX)} ${f2(f[1] + OY + 0.2)} ${f2(f[2] + OZ)} 0 0 0 0 2 force`)
+  }
+}
+
+async function photoItem (item, n) {
+  const c = item.course
+  bot.physicsEnabled = true
+  bot.clearControlStates()
+  await chatCommand(`/tp ${args.username} ${args.pad[0]} ${args.pad[1]} ${args.pad[2]}`)
+  await sleep(200)
+  await buildCourse(c)
+  const f0 = item.frames[0]
+  await chatCommand(`/tp ${args.username} ${coord(f0[0] + OX)} ${coord(f0[1] + OY)} ${coord(f0[2] + OZ)} ${toNotchianYawDeg(f0[3]).toFixed(4)} 0`)
+  await waitFor(() => bot.entity.position.distanceTo(new Vec3(f0[0] + OX, f0[1] + OY, f0[2] + OZ)) < 1e-3, 10000, 'teleport')
+  bot.physicsEnabled = false
+  show(f0, f0, 0)
+  await chatCommand(`/execute as ${args.viewer} run spectate`)
+  const cams = photoCameras(c)
+  for (let k = 0; k < cams.length; k++) {
+    const [x, y, z, yaw, pitch] = cams[k]
+    await chatCommand(`/tp ${args.viewer} ${f2(x)} ${f2(y)} ${f2(z)} ${yaw.toFixed(1)} ${pitch.toFixed(1)}`)
+    await sleep(n === 1 && k === 0 ? 4000 : 800) // the client draws the chunks (longer the first time)
+    drawPath(item.frames)
+    await sleep(350)
+    log(`photo ${n - 1} ${k}`)
+    await sleep(700) // parkour/mc_replay.py captures the window
+  }
+  log(`photographed ${n}: ${item.label} (${item.kind})`)
+}
+
 bot._client.on('position', () => { if (playing) corrections++ }) // the server disagreed with a sent position
 
 bot.once('spawn', async () => {
@@ -438,9 +495,14 @@ bot.once('spawn', async () => {
       await chatCommand(`/gamemode spectator ${args.viewer}`)
       await sleep(3000) // a moment to settle in before the first course
     }
-    do {
-      for (let i = 0; i < playlist.items.length; i++) await playItem(playlist.items[i], i + 1, playlist.items.length)
-    } while (args.loop)
+    if (args.photos) {
+      await chatCommand('/title @a actionbar ""')
+      for (let i = 0; i < playlist.items.length; i++) await photoItem(playlist.items[i], i + 1)
+    } else {
+      do {
+        for (let i = 0; i < playlist.items.length; i++) await playItem(playlist.items[i], i + 1, playlist.items.length)
+      } while (args.loop)
+    }
     log('done')
     await sleep(500)
     bot.quit()
