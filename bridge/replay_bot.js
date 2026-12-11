@@ -257,7 +257,8 @@ bot.once('spawn', async () => {
     if (args.viewer) {
       log(`waiting for ${args.viewer} to join 127.0.0.1:${args.port} with Minecraft Java 1.21.4 ...`)
       // Names are case-sensitive in commands; accept the player whatever case --viewer was typed in.
-      const joined = () => Object.keys(bot.players).find(n => n.toLowerCase() === args.viewer.toLowerCase() && bot.players[n].entity !== undefined)
+      // The player list only: a viewer still in spectator mode from an earlier run has no entity the bot can see.
+      const joined = () => Object.keys(bot.players).find(n => n.toLowerCase() === args.viewer.toLowerCase())
       await waitFor(joined, 30 * 60 * 1000, 'viewer')
       args.viewer = joined()
       await chatCommand(`/gamemode spectator ${args.viewer}`)
