@@ -226,9 +226,12 @@ async function playItem (item, n, total) {
   bot.physicsEnabled = false
   show(f0, f0, 0)
   await placeCamera(c)
+  log(`film-start ${n - 1}`) // parkour/mc_replay.py --record starts this course's video here
+  await sleep(1000) // the camera has arrived and the recorder is running before the title shows
   if (args.titles) {
+    const kind = item.kind ? `${item.kind} · ` : ''
     await chatCommand('/title @a times 5 40 10')
-    await chatCommand(`/title @a subtitle ${text(`${n} of ${total} · ${c.platforms.length - 1} jumps`, 'gray')}`)
+    await chatCommand(`/title @a subtitle ${text(`${kind}${n} of ${total} · ${c.platforms.length - 1} jumps`, 'gray')}`)
     await chatCommand(`/title @a title ${text(item.label, 'white')}`)
   }
   await sleep(args.pause * 1000)
@@ -242,6 +245,7 @@ async function playItem (item, n, total) {
   if (args.titles) await chatCommand(`/title @a actionbar ${text(message, done ? 'green' : 'red')}`)
   log(`${item.label} (course ${item.index}): ${message}` + (corrections ? `; the server moved the bot ${corrections} times` : ''))
   await sleep(args.pause * 1000)
+  log(`film-end ${n - 1}`)
 }
 
 bot._client.on('position', () => { if (playing) corrections++ }) // the server disagreed with a sent position

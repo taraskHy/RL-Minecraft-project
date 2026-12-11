@@ -49,3 +49,45 @@ def test_every_archived_recording_loads():
             if e.get("actions"):
                 assert len(frames(e)) == len(e["traj"]) + 1, folder
                 assert e["index"] < len(courses), folder
+
+
+def test_showcase_set():
+    """The mixed set: completed courses of every kind, a fixed choice, distinct video names."""
+    from parkour.mc_replay import SHOWCASE, showcase, video_name
+    items = showcase()["items"]
+    assert all(it["result"] == "success" for it in items)
+    kinds = [k for _, k, _, _ in SHOWCASE]
+    assert [it["kind"] for it in items] == [k for _, k, _, n in SHOWCASE for _ in range(n)]
+    assert {"One neo", "Slime", "Water", "Ice", "Shaped blocks", "Ladders"} <= set(kinds)
+    for it in items:
+        c = it["course"]
+        if it["kind"] == "Ice":
+            assert c.get("ice")
+        if it["kind"] == "Slime":
+            assert c.get("slime")
+    names = [video_name(n + 1, it) for n, it in enumerate(items)]
+    assert len(set(names)) == len(names) and names[0].startswith("01_hand-designed-")
+
+
+def test_marks_start_and_stop_one_video_per_course(monkeypatch):
+    """run_bot starts a video on each film-start mark and stops it on film-end."""
+    import sys
+    from parkour import mc_replay
+
+    calls = []
+
+    class FakeRecorder:
+        def start(self, name):
+            calls.append(("start", name))
+
+        def stop(self):
+            calls.append(("stop",))
+
+    plan = playlist(RUN, [0, 2])
+    script = ("import sys\nfor i in range(2):\n print(f'[replay] film-start {i}'); print('[replay] x');"
+              " print(f'[replay] film-end {i}')\n")
+    monkeypatch.setattr(mc_replay, "BRIDGE", Path("."))
+    mc_replay.run_bot([sys.executable, "-c", script], plan, FakeRecorder())
+    starts = [c[1] for c in calls if c[0] == "start"]
+    assert starts == ["01_v2-live-showcase-tour.mp4", "02_v2-live-showcase-sprint.mp4"]
+    assert calls[1] == ("stop",)

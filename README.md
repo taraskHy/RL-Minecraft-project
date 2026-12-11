@@ -133,6 +133,19 @@ the bot's own eyes, or wherever you fly), `--style grass|stone|rainbow`,
 hides Minecraft's interface. `results/real_replays.html` lists the recordings
 of each set, and the folder names there are the ones to pass.
 
+To film without being there, keep Minecraft open (joined, visible, not
+minimized) and run:
+
+```bat
+run.cmd replay showcase --viewer YourMinecraftName --record runs\real-minecraft-videos
+```
+
+`showcase` is a fixed mix from the archive (`parkour/mc_replay.py`
+`SHOWCASE`, 27 completed courses: hand-designed, standard, obstacles, one and
+two neos, slime, water, ice, shaped blocks, ladders), and `--record` saves each
+course as its own video (`01_hand-designed-tour.mp4`, ...) with ffmpeg's capture
+of the Minecraft window (Windows; ffmpeg from `imageio-ffmpeg` or the PATH).
+
 ## Quick start (Linux or macOS, CPU only)
 
 Without an NVIDIA GPU, the tests and every evaluation of the checkpoints in
