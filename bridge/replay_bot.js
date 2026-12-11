@@ -246,11 +246,7 @@ function overlayStep (item, i, state) {
   const isSkill = net === item.skill_name && !!item.skill_name
   const color = isSkill ? 'gold' : 'aqua'
   if (net !== state.net) {
-    if (state.net !== null && args.titles) {
-      fire('/title @a times 0 30 8')
-      fire(`/title @a subtitle ${JSON.stringify({ text: `${net} takes over`, color })}`)
-      fire('/title @a title ""') // shows the subtitle set just before it
-    }
+    if (state.net !== null) state.switchUntil = i + 30 // the action bar says so for 1.5 s (a title would hide the bot)
     fire(`/bossbar set rl:run color ${isSkill ? 'yellow' : 'blue'}`)
     state.net = net
   }
@@ -284,7 +280,8 @@ function overlayStep (item, i, state) {
   if (i % 2 === 0 && i < item.actions.length) {
     const a = item.actions[i]
     const turn = YAW[a[4]] ? `   turn ${YAW[a[4]] > 0 ? '+' : ''}${YAW[a[4]]}\u00B0` : ''
-    fire(`/title @a actionbar ${JSON.stringify([{ text: net, color, bold: true }, { text: `   ${KEYS(a)}${turn}`, color: 'white' }])}`)
+    const head = i < (state.switchUntil || 0) ? `\u25B6 ${net} takes over` : net
+    fire(`/title @a actionbar ${JSON.stringify([{ text: head, color, bold: true }, { text: `   ${KEYS(a)}${turn}`, color: 'white' }])}`)
   }
 }
 
