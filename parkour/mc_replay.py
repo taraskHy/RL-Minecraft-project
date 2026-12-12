@@ -457,13 +457,16 @@ def main(argv=None) -> None:
 def run_bot(cmd: list[str], plan: dict, recorder: "Recorder | Photographer | None") -> None:
     """Runs the replay bot, echoing its log; with a recorder, its ``film-start N`` / ``film-end N`` marks start and
     stop one video per course."""
-    proc = subprocess.Popen(cmd, cwd=str(BRIDGE), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    proc = subprocess.Popen(cmd, cwd=str(BRIDGE), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, bufsize=1)
     try:
         for line in proc.stdout:
             print(line, end="", flush=True)
             shot = re.match(r"\[replay\] photo (\d+) (\d+)", line)
             if shot and isinstance(recorder, Photographer):
                 recorder.shoot(int(shot.group(1)), int(shot.group(2)))
+                proc.stdin.write("shot\n")  # the bot waits for this before it moves the camera
+                proc.stdin.flush()
                 continue
             m = re.match(r"\[replay\] film-(start|end) (\d+)", line)
             if m and isinstance(recorder, Recorder):

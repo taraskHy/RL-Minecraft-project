@@ -470,11 +470,12 @@ async function photoItem (item, n) {
   for (let k = 0; k < cams.length; k++) {
     const [x, y, z, yaw, pitch] = cams[k]
     await chatCommand(`/tp ${args.viewer} ${f2(x)} ${f2(y)} ${f2(z)} ${yaw.toFixed(1)} ${pitch.toFixed(1)}`)
-    await sleep(n === 1 && k === 0 ? 4000 : 800) // the client draws the chunks (longer the first time)
+    await sleep(n === 1 && k === 0 ? 12000 : 800) // the client draws the chunks (the first time, the join pop-ups fade)
     drawPath(item.frames)
     await sleep(350)
+    const shot = new Promise(resolve => process.stdin.once('data', resolve)) // parkour/mc_replay.py answers when saved
     log(`photo ${n - 1} ${k}`)
-    await sleep(700) // parkour/mc_replay.py captures the window
+    await Promise.race([shot, sleep(10000)]) // a capture of a large window takes about a second
   }
   log(`photographed ${n}: ${item.label} (${item.kind})`)
 }
