@@ -498,6 +498,7 @@ bot.once('spawn', async () => {
     }
     if (args.photos) {
       await chatCommand('/title @a actionbar ""')
+      await chatCommand(`/kill @e[tag=${CAM}]`) // a chase camera left in the world by an earlier run would show in the sky
       for (let i = 0; i < playlist.items.length; i++) await photoItem(playlist.items[i], i + 1)
     } else {
       do {
