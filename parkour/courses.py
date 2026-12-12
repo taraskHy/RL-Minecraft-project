@@ -1,63 +1,22 @@
 """Procedural parkour courses.
 
-A course is a chain of rectangular one-block-thick platforms floating in the
-void. The agent starts on platform 0 and must land on every platform in turn
-until it stands on the last one (the goal). Platforms are axis-aligned boxes
-of stone; nothing else is solid.
+A course is a chain of one-block-thick stone platforms in the void. The agent starts on platform 0 and must land
+on each platform in turn until it stands on the last one (the goal).
 
-Each jump between consecutive platforms is described by a ``JumpSpec``:
+Each jump is a ``JumpSpec``: ``gap`` (air blocks along the heading), ``dy`` (target top minus takeoff top, -3..+1),
+``lateral`` (sideways offset) and ``size`` (target extent along, across). Difficulty levels group specs by how
+forgiving they are (``configs/jump_levels.json``, from ``parkour.feasibility``).
 
-* ``gap``: air blocks between the two platforms along the heading,
-* ``dy``: target top minus takeoff top (-3 .. +1),
-* ``lateral``: sideways offset of the target's centre line (blocks),
-* ``size``: the target platform's extent (along, across) the heading.
+Optional obstacles (``obstacle_prob``): a head-hitter *beam* across the gap 3 blocks above the takeoff (only on
+specs listed in ``configs/jump_beam.json``) and decoy *pillars* beside a landing.
 
-Difficulty levels group jump specs by how forgiving they are (see
-``configs/jump_levels.json``, produced by ``parkour.feasibility``).
+Advanced levels (``configs/jump_levels_advanced.json``): *neo* (a 2-high wall in the first gap cell to curve around;
+``neo`` 1/2/3 = flush, one or two blocks out on the open ``side``) and *momentum* (a ``runway`` before the jump).
 
-Optional obstacles (``obstacle_prob`` > 0; off by default) add blocks that
-are not platforms: a *beam* across the gap three blocks above the takeoff
-surface, which the player's head hits at the top of a jump (a "head hitter";
-placed only on jump types that stay possible with it, see
-``configs/jump_beam.json``), and decoy *pillars* beside a landing platform.
-
-Advanced jumps (levels 6 and up, ``configs/jump_levels_advanced.json``):
-
-* *neo*: a 2-high wall fills the first gap cell, so the player must curve
-  around its edge in the air. ``neo`` = 1 is a wall flush with the platforms'
-  edge on the open side ``side`` (a neo), 2 sticks out one more block (a double
-  neo), 3 two more (a triple neo). On the other side the wall runs 3 blocks
-  past the platforms.
-* *momentum*: ``runway`` > 0 first places a runway (``runway`` long, 1 wide)
-  one block ahead, so the jump itself starts with speed (e.g. a 4-block gap,
-  a "5 block jump").
-
-Extra jumps (opt-in levels after the others, ``configs/jump_levels_extra.json``;
-they change nothing unless loaded with ``load_levels(extra=True)``):
-
-* *head hitter*: ``ceiling`` 1 puts a ceiling 2 blocks above a runway's
-  surface over every runway block but the first, so the run-up is under a
-  2-high roof: a jump started under it rises only 0.2 blocks, and hops
-  under it build speed. The roof ends with the runway, so a hop that lands
-  just past the runway's end (still on the ground for that tick: vertical
-  movement is resolved first, as in vanilla) can jump at full height from
-  there; many of the possible strategies do that. ``ceiling`` 2 continues
-  the roof over the gap (a tunnel), where the whole jump stays under it.
-  The first runway block stays open so the jump onto the runway can land.
-* *ice*: ``ice`` 1 makes the runway ice (slipperiness 0.98: slow to speed
-  up, faster at the end).
-* *shaped blocks*: ``block`` names the target's block shape (a bottom slab,
-  soul sand, a fence post, ...; configs/block_shapes.json), so its top is not
-  a whole block (``Course.shapes``). A fixed easy exit jump (1-block gap, to a
-  2x2 stone platform level with the shape's block row, or one row up after a
-  post) follows, so every other jump still starts from stone.
-* *slime bounce*: ``bounce`` > 0 makes the target a slime block (a pad, below
-  the takeoff); the player bounces off it to an exit platform ``bounce``
-  blocks above the pad and 2 blocks further on (``Course.slime``).
-* *ladder*: ``ladder`` 1 puts the target ``dy`` blocks up on top of a wall
-  one block ahead, with a ladder on the wall's face from the takeoff surface
-  to the target's row (``Course.ladders``); the player steps onto the ladder,
-  climbs and steps onto the target. Ladder cells are not obstacles.
+Extra levels (``configs/jump_levels_extra.json``, only with ``load_levels(extra=True)``): *head hitter* (``ceiling``
+1: a 2-high roof over the runway; 2: also over the gap), *ice* runways, *shaped blocks* (``block``: a slab, soul
+sand, a post, ...; followed by a fixed exit jump to stone), *slime bounce* (``bounce``: a slime pad below that
+bounces to an exit) and *ladder* (climb a ladder on a wall's face onto the target).
 """
 from __future__ import annotations
 
@@ -80,13 +39,7 @@ MAX_EXTRA = 256  # obstacle cells a course may have (env.MAX_EXTRA); checked for
 
 @dataclass(frozen=True)
 class JumpSpec:
-    """One jump type: the geometry from a takeoff platform to the next one.
-
-    ``gap`` is the number of air blocks between the platforms, ``dy`` the height change of the target,
-    ``lateral`` its sideways offset and ``size`` its footprint; the other fields are the optional skills
-    (neo walls, runways, head-hitter roofs, ice, shaped blocks, slime pads, ladders). The feasibility study
-    (parkour.feasibility) measures how forgiving each spec is, which sets its difficulty level.
-    """
+    """One jump type: the geometry from a takeoff platform to the next (see the module docstring)."""
     gap: int
     dy: int
     lateral: int
@@ -152,11 +105,8 @@ def bounce_exit(spec: "JumpSpec") -> "JumpSpec":
 
 @dataclass
 class Course:
-    """A parkour course: a chain of platforms from the spawn to the goal (the last platform).
-
-    Platforms are axis-aligned boxes of whole blocks; obstacles (beams, pillars, walls) are listed cell by
-    cell in ``extra``, and the optional fields mark ice, shaped, slime, ladder and water blocks.
-    """
+    """A chain of platforms (x0, x1, z0, z1, y) from the spawn to the goal; obstacle cells in ``extra``; the
+    optional fields mark ice, shaped, slime, ladder and water blocks."""
     platforms: np.ndarray  # (K, 5) int64: x0, x1, z0, z1, y (inclusive cell ranges; top face at y + 1)
     spawn: np.ndarray  # (3,) float64 feet position
     spawn_yaw: float
@@ -245,14 +195,7 @@ class Course:
 
 
 def load_levels(path: Path | None = None, advanced: bool = False, extra: bool = False) -> list[list[JumpSpec]]:
-    """Jump specs per difficulty level, from the feasibility study.
-
-    With ``advanced``, the neo and momentum levels from
-    ``configs/jump_levels_advanced.json`` follow the six basic levels. With
-    ``extra``, the levels of ``configs/jump_levels_extra.json`` (head hitters,
-    ice run-ups, shaped blocks, slime bounces, ladder climbs) follow those (so
-    their level numbers depend on ``advanced``).
-    """
+    """Jump specs per difficulty level: the six basic levels, then the ``advanced`` and ``extra`` ones."""
     path = path or CONFIGS / "jump_levels.json"
     data = json.loads(Path(path).read_text())
     levels = [[_spec_from(s) for s in level["specs"]] for level in data["levels"]]
@@ -339,11 +282,7 @@ def _corridor(a: np.ndarray, b: np.ndarray) -> tuple:
 
 def _neo_wall(prev: np.ndarray, new: np.ndarray, heading: int, spec: JumpSpec, reach: int = 3,
               top: int | None = None) -> list:
-    """Cells of a neo wall: gap cell ``spec.wall_at``, from the takeoff surface up.
-
-    It is 2 high above the takeoff surface, or reaches 2 above block row ``top``
-    if that is higher, so no nearby platform lets the player land on its top.
-    """
+    """Cells of a neo wall in gap cell ``spec.wall_at``, 2 high above the takeoff (or above row ``top``)."""
     hx, hz = HEADINGS[heading]
     over = spec.neo - 1  # blocks the wall sticks out past the platforms on the open side
     ys = tuple(range(int(prev[4]) + 1, max(int(prev[4]), int(top if top is not None else prev[4])) + 3))
@@ -361,20 +300,13 @@ def _neo_wall(prev: np.ndarray, new: np.ndarray, heading: int, spec: JumpSpec, r
 
 
 def _place(platforms: list, extras: list, heading: int, spec: JumpSpec, grid=GRID, wide_neo: bool = False):
-    """Platforms and wall cells for ``spec`` after ``platforms[-1]``, or None if it does not fit.
-
-    With ``wide_neo`` a neo may also follow a takeoff wider than one block, as long as the
-    landing reaches the wall's open end (otherwise it lies two or more lanes behind the wall,
-    which no search could land).
-    """
+    """Platforms and wall cells for ``spec`` after ``platforms[-1]``, or None if it does not fit. With
+    ``wide_neo`` a neo may follow a wider takeoff whose landing reaches the wall's open end."""
     prev = platforms[-1]
     added = []
     if spec.neo:
-        # A simplification of the generator, not a parkour rule: by default neos are only placed
-        # after a takeoff one block wide across the jump. The wall spans the takeoff's whole
-        # width, so from a wider takeoff the landing could end up two lanes from the wall's open
-        # end, which is impossible (like a double neo). ``wide_neo`` allows wide takeoffs when
-        # the landing reaches the open end (parkour.neo_demos finds such 2x2-takeoff neos).
+        # By default a neo follows only a takeoff one block wide: from a wider one the landing could lie two lanes
+        # from the wall's open end, which is impossible. ``wide_neo`` allows it when the landing reaches the end.
         hx, _ = HEADINGS[heading]
         across = (prev[3] - prev[2] + 1) if hx != 0 else (prev[1] - prev[0] + 1)
         if across != 1 and not wide_neo:
@@ -494,10 +426,7 @@ LADDER_FACING = ("north", "east", "south", "west")  # ladder block states: the s
 
 
 def _ladder(prev: np.ndarray, new: np.ndarray, heading: int) -> tuple:
-    """(wall cells, ladder cells) of a ladder jump: the wall under the target, the ladder on its face.
-
-    Both start at the takeoff block's own row: a player stepping off the takeoff drops below its surface
-    at once, and must still be in a ladder cell then to climb."""
+    """(wall cells, ladder cells) of a ladder jump, from the takeoff block's own row up."""
     hx, hz = HEADINGS[heading]
     x, z = int(new[0]), int(new[2])
     y0, top = int(prev[4]), int(new[4])
@@ -521,11 +450,8 @@ def _pillar(new: np.ndarray, heading: int, side: int) -> list:
 
 
 def _clear_of(cells: list, platforms: list, skip: tuple, grid=GRID) -> bool:
-    """Obstacle cells inside the grid and away from every platform and its headroom.
-
-    Platforms in ``skip`` (the two ends of a beam's jump) only keep their own
-    column of headroom free; all others also keep a one-block margin.
-    """
+    """Obstacle cells inside the grid and clear of every platform's headroom (with a one-block margin except
+    for the platforms in ``skip``)."""
     gx, gy, gz = grid
     for x, y, z in cells:
         if not (0 <= x < gx and 0 <= y < gy and 0 <= z < gz):
@@ -550,32 +476,9 @@ def generate(rng: np.random.Generator, levels: list[list[JumpSpec]], level: int,
              grid=GRID, turn_prob: float = 0.25, start_size: int | None = None, seed: int = 0,
              yaw_noise: float = math.radians(60), obstacle_prob: float = 0.0, beam_ok: set | None = None,
              wide_neo: bool = False, ice_prob: float = 0.0) -> Course:
-    """One random course whose jumps come from ``levels[:level + 1]``.
-
-    Half of the jumps come from ``level`` itself and half from easier levels,
-    so every course mixes new and familiar jumps. With ``ice_prob`` each
-    platform after the start is ice with that chance (drawn last, so the
-    layout is the one the same random numbers give without ice).
-    """
-    gx, gy, gz = grid
-    s = start_size or int(rng.choice([1, 2, 3], p=[0.4, 0.3, 0.3]))
-    heading = int(rng.integers(4))
-    hx, hz = HEADINGS[heading]
-    # Start near the side opposite the heading so the course has room to run.
-    y0 = int(rng.integers(10, gy - 14))
-    if hx > 0:
-        x0 = int(rng.integers(3, 10))
-    elif hx < 0:
-        x0 = int(rng.integers(gx - 10 - s, gx - 3 - s))
-    else:
-        x0 = int(rng.integers(8, gx - 8 - s))
-    if hz > 0:
-        z0 = int(rng.integers(3, 10))
-    elif hz < 0:
-        z0 = int(rng.integers(gz - 10 - s, gz - 3 - s))
-    else:
-        z0 = int(rng.integers(8, gz - 8 - s))
-    platforms = [np.array([x0, x0 + s - 1, z0, z0 + s - 1, y0], dtype=np.int64)]
+    """One random course: half of its jumps from ``level``, half from easier levels. With ``ice_prob`` each
+    platform after the start is ice with that chance (drawn last, so the layout does not change)."""
+    heading, platforms = _start(rng, grid, start_size or int(rng.choice([1, 2, 3], p=[0.4, 0.3, 0.3])))
     specs = []
     extras: list = []
     ice_runways: list = []
@@ -591,9 +494,7 @@ def generate(rng: np.random.Generator, levels: list[list[JumpSpec]], level: int,
         for attempt in range(30):
             lv = level if (rng.random() < 0.5 or level == 0) else int(rng.integers(0, level))
             spec = levels[lv][int(rng.integers(len(levels[lv])))]
-            h = heading
-            if rng.random() < turn_prob or attempt >= 15:
-                h = (heading + int(rng.choice([1, 3]))) % 4
+            h = _turn(rng, heading, turn_prob, attempt)
             if spec.neo or spec.runway or spec.block or spec.bounce or spec.ladder:
                 if len(platforms) + 1 + (1 if spec.runway else 0) + (1 if spec.block or spec.bounce else 0) > MAX_PLATFORMS:
                     continue
@@ -645,11 +546,7 @@ def generate(rng: np.random.Generator, levels: list[list[JumpSpec]], level: int,
     c = Course(plats, np.zeros(3), 0.0, level=level, seed=seed, specs=specs,
                extra=np.array(extras, dtype=np.int64).reshape(-1, 3), ice=ice_runways, shapes=shaped, slime=pads,
                ladders=np.array(ladder_cells, dtype=np.int64).reshape(-1, 4))
-    centres = c.centers()
-    c.spawn = centres[0].copy()
-    d = centres[1] - centres[0]
-    yaw_to = math.atan2(-d[0], -d[2])  # Mineflayer yaw that faces direction d
-    c.spawn_yaw = float(yaw_to + rng.uniform(-yaw_noise, yaw_noise))
+    face_next(c, rng, yaw_noise)
     if ice_prob > 0:
         c.ice = sorted(set(c.ice) | {k for k in range(1, c.n) if rng.random() < ice_prob})
     return c
@@ -658,146 +555,119 @@ def generate(rng: np.random.Generator, levels: list[list[JumpSpec]], level: int,
 def generate_single_neo(rng: np.random.Generator, basic: list[list[JumpSpec]], neo: JumpSpec, position: int,
                         n_jumps: int = 10, grid=GRID, turn_prob: float = 0.25, yaw_noise: float = math.radians(60),
                         level: int = 0, seed: int = 0) -> Course | None:
-    """One course of ``n_jumps`` jumps whose jump ``position`` is the neo ``neo`` and all others ordinary
-    jumps from ``basic`` (plain jump levels, 0-5; opt-in: the single-neo sets of ``parkour.neo_assist``).
-
-    Start, turns, fit and spawn follow ``generate``; the start is 1x1 when the neo is the first jump (a neo
-    follows only a takeoff one block wide, ``_place`` without ``wide_neo``). An ordinary jump draws a level of
-    ``basic`` uniformly, then one of its specs, and is placed as ``generate`` places one. None if a jump does
-    not fit in 30 attempts. ``level`` and ``seed`` are only recorded on the course.
-    """
+    """A course of ``n_jumps`` jumps whose jump ``position`` is the neo ``neo`` and the others ordinary jumps of
+    ``basic`` (the single-neo sets of ``parkour.neo_assist``): ``generate_neos`` with one neo."""
     assert neo.neo and 0 <= position < n_jumps < MAX_PLATFORMS
-    gx, gy, gz = grid
-    s = 1 if position == 0 else int(rng.choice([1, 2, 3], p=[0.4, 0.3, 0.3]))
-    heading = int(rng.integers(4))
-    hx, hz = HEADINGS[heading]
-    y0 = int(rng.integers(10, gy - 14))
-    if hx > 0:
-        x0 = int(rng.integers(3, 10))
-    elif hx < 0:
-        x0 = int(rng.integers(gx - 10 - s, gx - 3 - s))
-    else:
-        x0 = int(rng.integers(8, gx - 8 - s))
-    if hz > 0:
-        z0 = int(rng.integers(3, 10))
-    elif hz < 0:
-        z0 = int(rng.integers(gz - 10 - s, gz - 3 - s))
-    else:
-        z0 = int(rng.integers(8, gz - 8 - s))
-    platforms = [np.array([x0, x0 + s - 1, z0, z0 + s - 1, y0], dtype=np.int64)]
-    specs = []
-    extras: list = []
-    for j in range(n_jumps):
-        placed = False
-        for attempt in range(30):
-            if j == position:
-                spec = neo
-            else:
-                lv = int(rng.integers(len(basic)))
-                spec = basic[lv][int(rng.integers(len(basic[lv])))]
-            h = heading
-            if rng.random() < turn_prob or attempt >= 15:
-                h = (heading + int(rng.choice([1, 3]))) % 4
-            if j == position:
-                placed_parts = _place(platforms, extras, h, spec, grid)
-                if placed_parts is None:
-                    continue
-                platforms.extend(placed_parts[0])
-                extras.extend(placed_parts[1])
-            else:
-                new = _platform_after(platforms[-1], h, spec)
-                if not _fits(new, platforms, grid, extras=extras):
-                    continue
-                platforms.append(new)
-            specs.append(spec)
-            heading = h
-            placed = True
-            break
-        if not placed:
-            return None
-    c = Course(np.stack(platforms), np.zeros(3), 0.0, level=level, seed=seed, specs=specs,
-               extra=np.array(extras, dtype=np.int64).reshape(-1, 3))
-    centres = c.centers()
-    c.spawn = centres[0].copy()
-    d = centres[1] - centres[0]
-    yaw_to = math.atan2(-d[0], -d[2])  # Mineflayer yaw that faces direction d
-    c.spawn_yaw = float(yaw_to + rng.uniform(-yaw_noise, yaw_noise))
-    return c
+    return generate_fixed(rng, basic, {position: neo}, n_jumps, grid, turn_prob, yaw_noise, level, seed)
 
 
 def generate_neos(rng: np.random.Generator, basic: list[list[JumpSpec]], neos: dict, n_jumps: int = 10, grid=GRID,
                   turn_prob: float = 0.25, yaw_noise: float = math.radians(60), level: int = 0,
                   seed: int = 0) -> Course | None:
-    """``generate_single_neo`` with a neo at each position of ``neos`` (position -> neo spec; opt-in: the two-neo
-    sets of ``parkour.neo_assist``). With one neo it draws the same course from the same stream;
-    ``generate_single_neo`` stays as it is, since the pinned single-neo sets are its draws.
-
-    Each neo is placed by ``_place`` (a takeoff one block wide; its wall clear of the platforms and of the jump
-    onto its takeoff); a later wall is not checked against the corridors of jumps before that one, nor against
-    the other walls (``neo_assist.two_neo_ok`` checks the finished course)."""
+    """A course with a neo at each position of ``neos`` (position -> neo spec; the two-neo sets of
+    ``parkour.neo_assist``). A later neo's wall is not checked against the earlier jumps' corridors nor the other
+    walls (``neo_assist.two_neo_ok`` checks the finished course)."""
     assert neos and all(neos[j].neo for j in neos) and min(neos) >= 0 and max(neos) < n_jumps < MAX_PLATFORMS
-    gx, gy, gz = grid
-    s = 1 if 0 in neos else int(rng.choice([1, 2, 3], p=[0.4, 0.3, 0.3]))
-    heading = int(rng.integers(4))
-    hx, hz = HEADINGS[heading]
-    y0 = int(rng.integers(10, gy - 14))
-    if hx > 0:
-        x0 = int(rng.integers(3, 10))
-    elif hx < 0:
-        x0 = int(rng.integers(gx - 10 - s, gx - 3 - s))
-    else:
-        x0 = int(rng.integers(8, gx - 8 - s))
-    if hz > 0:
-        z0 = int(rng.integers(3, 10))
-    elif hz < 0:
-        z0 = int(rng.integers(gz - 10 - s, gz - 3 - s))
-    else:
-        z0 = int(rng.integers(8, gz - 8 - s))
-    platforms = [np.array([x0, x0 + s - 1, z0, z0 + s - 1, y0], dtype=np.int64)]
-    specs = []
-    extras: list = []
-    for j in range(n_jumps):
+    return generate_fixed(rng, basic, neos, n_jumps, grid, turn_prob, yaw_noise, level, seed)
+
+
+def generate_fixed(rng: np.random.Generator, basic: list[list[JumpSpec]], fixed: dict, n_specs: int = 8,
+                   grid=GRID, turn_prob: float = 0.25, yaw_noise: float = math.radians(60), level: int = 0,
+                   seed: int = 0) -> Course | None:
+    """A course of ``n_specs`` jumps whose spec at each position of ``fixed`` is that special spec (neo, slime
+    bounce, shaped block, ladder), placed by ``_place``, and the others ordinary jumps: a uniform level of
+    ``basic``, then one of its specs. The start is 1x1 when a neo is the first jump. Start, turns and spawn follow
+    ``generate``. None if a jump does not fit in 30 attempts."""
+    assert fixed and min(fixed) >= 0 and max(fixed) < n_specs
+    if any(sp.runway or sp.ice for sp in fixed.values()):  # (run-ups add a runway platform; generate places them)
+        raise ValueError("generate_fixed places no run-up jumps")
+    s = 1 if 0 in fixed and fixed[0].neo else int(rng.choice([1, 2, 3], p=[0.4, 0.3, 0.3]))
+    heading, platforms = _start(rng, grid, s)
+    specs, extras, shaped, pads, ladders = [], [], {}, [], []
+    for j in range(n_specs):
         placed = False
         for attempt in range(30):
-            if j in neos:
-                spec = neos[j]
+            if j in fixed:
+                spec = fixed[j]
             else:
                 lv = int(rng.integers(len(basic)))
                 spec = basic[lv][int(rng.integers(len(basic[lv])))]
-            h = heading
-            if rng.random() < turn_prob or attempt >= 15:
-                h = (heading + int(rng.choice([1, 3]))) % 4
-            if j in neos:
-                placed_parts = _place(platforms, extras, h, spec, grid)
-                if placed_parts is None:
+            h = _turn(rng, heading, turn_prob, attempt)
+            if j in fixed:
+                if len(platforms) + 1 + (1 if spec.block or spec.bounce else 0) > MAX_PLATFORMS:
+                    return None
+                parts = _place(platforms, extras, h, spec, grid)
+                if parts is None:
                     continue
-                platforms.extend(placed_parts[0])
-                extras.extend(placed_parts[1])
+                if spec.ladder:
+                    ladders.extend(parts[2])
+                if spec.block:
+                    shaped[len(platforms)] = spec.block
+                if spec.bounce:
+                    pads.append(len(platforms))
+                platforms.extend(parts[0])
+                extras.extend(parts[1])
+                specs.append(spec)
+                if spec.block:
+                    specs.append(exit_spec(spec.block))
+                if spec.bounce:
+                    specs.append(bounce_exit(spec))
             else:
                 new = _platform_after(platforms[-1], h, spec)
                 if not _fits(new, platforms, grid, extras=extras):
                     continue
                 platforms.append(new)
-            specs.append(spec)
+                specs.append(spec)
             heading = h
             placed = True
             break
         if not placed:
             return None
     c = Course(np.stack(platforms), np.zeros(3), 0.0, level=level, seed=seed, specs=specs,
-               extra=np.array(extras, dtype=np.int64).reshape(-1, 3))
+               extra=np.array(extras, dtype=np.int64).reshape(-1, 3), shapes=shaped, slime=pads,
+               ladders=np.array(ladders, dtype=np.int64).reshape(-1, 4))
+    return face_next(c, rng, yaw_noise)
+
+
+def _start(rng: np.random.Generator, grid, s: int, y_range=(10, 14)) -> tuple[int, list]:
+    """A random heading and an s x s start platform near the side opposite it, so the course has room to run.
+    Its height is drawn from [y_range[0], grid height - y_range[1])."""
+    gx, gy, gz = grid
+    heading = int(rng.integers(4))
+    hx, hz = HEADINGS[heading]
+    y0 = int(rng.integers(y_range[0], gy - y_range[1]))
+
+    def coord(h, g):
+        if h > 0:
+            return int(rng.integers(3, 10))
+        if h < 0:
+            return int(rng.integers(g - 10 - s, g - 3 - s))
+        return int(rng.integers(8, g - 8 - s))
+    x0 = coord(hx, gx)
+    z0 = coord(hz, gz)
+    return heading, [np.array([x0, x0 + s - 1, z0, z0 + s - 1, y0], dtype=np.int64)]
+
+
+def _turn(rng: np.random.Generator, heading: int, turn_prob: float, attempt: int) -> int:
+    """The next jump's heading: a left or right turn with chance ``turn_prob`` (always after 15 failed attempts)."""
+    if rng.random() < turn_prob or attempt >= 15:
+        return (heading + int(rng.choice([1, 3]))) % 4
+    return heading
+
+
+def face_next(c: Course, rng: np.random.Generator | None = None, yaw_noise: float = 0.0) -> Course:
+    """Spawn ``c``'s player on its first platform's centre, facing the second (plus a uniform yaw noise of
+    +-``yaw_noise`` when ``rng`` is given)."""
     centres = c.centers()
     c.spawn = centres[0].copy()
     d = centres[1] - centres[0]
-    yaw_to = math.atan2(-d[0], -d[2])  # Mineflayer yaw that faces direction d
-    c.spawn_yaw = float(yaw_to + rng.uniform(-yaw_noise, yaw_noise))
+    yaw = math.atan2(-d[0], -d[2])  # Mineflayer yaw that faces direction d
+    c.spawn_yaw = float(yaw + rng.uniform(-yaw_noise, yaw_noise)) if rng is not None else float(yaw)
     return c
 
 
 def heading_of(prev: np.ndarray, new: np.ndarray) -> int:
-    """The heading (index of ``HEADINGS``) of the jump from platform ``prev`` to ``new``: the axis along which
-    ``new`` lies further beyond ``prev`` (``_platform_after`` places a target past the takeoff's far edge, a
-    sideways offset at most 3 across), then the side. Exact for jumps without a sideways offset, as neos are."""
+    """The heading (index of ``HEADINGS``) of the jump from platform ``prev`` to ``new``."""
     sx = max(int(new[0]) - int(prev[1]), int(prev[0]) - int(new[1]))
     sz = max(int(new[2]) - int(prev[3]), int(prev[2]) - int(new[3]))
     if max(sx, sz) <= 0:
@@ -808,9 +678,7 @@ def heading_of(prev: np.ndarray, new: np.ndarray) -> int:
 
 
 def neo_swing(prev: np.ndarray, new: np.ndarray, heading: int, spec: JumpSpec, lanes: int = 2) -> tuple:
-    """The box a neo's flight may pass through: the jump's corridor (``_corridor``) widened by ``lanes`` blocks
-    on the wall's open side, where the bot goes around the wall's end (``_neo_wall``: the wall is flush with the
-    platforms there)."""
+    """The box a neo's flight may pass through: the jump's corridor widened by ``lanes`` on the wall's open side."""
     x0, x1, y0, y1, z0, z1 = _corridor(prev, new)
     hx, hz = HEADINGS[heading]
     if hx != 0:
@@ -826,11 +694,7 @@ def neo_swing(prev: np.ndarray, new: np.ndarray, heading: int, spec: JumpSpec, l
 
 
 def single_jump(spec: JumpSpec, takeoff: tuple = (1, 1), grid=(24, 16, 24), heading: int = 0) -> Course:
-    """A two-platform course for one jump, used by the feasibility study.
-
-    A momentum spec takes off from its runway (``spec.runway`` x 1); a neo spec
-    gets its wall.
-    """
+    """A two-platform course for one jump (the feasibility study); a momentum spec takes off from its runway."""
     gx, gy, gz = grid
     hx, hz = HEADINGS[heading]
     a, b = (spec.runway, 1) if spec.runway else takeoff
@@ -849,18 +713,11 @@ def single_jump(spec: JumpSpec, takeoff: tuple = (1, 1), grid=(24, 16, 24), head
     c = Course(plats, np.zeros(3), 0.0, specs=[spec], extra=np.array(extra, dtype=np.int64).reshape(-1, 3),
                ice=[0] if spec.ice else [], shapes={1: spec.block} if spec.block else {}, slime=[1] if spec.bounce else [],
                ladders=np.array(ladders, dtype=np.int64).reshape(-1, 4))
-    centres = c.centers()
-    c.spawn = centres[0].copy()
-    d = centres[1] - centres[0]
-    c.spawn_yaw = float(math.atan2(-d[0], -d[2]))
-    return c
+    return face_next(c)
 
 
 def from_specs(steps: list, start=(4, 12, 30), start_size: int = 3, heading: int = 0, name: str = "") -> Course:
-    """A hand-designed course: ``steps`` is a list of (JumpSpec, turn) with turn -1, 0 or +1.
-
-    Its level is 0 (levels index generated difficulty); ``name`` identifies it.
-    """
+    """A hand-designed course from ``steps``, a list of (JumpSpec, turn) with turn -1, 0 or +1."""
     x, y, z = start
     platforms = [np.array([x, x + start_size - 1, z, z + start_size - 1, y], dtype=np.int64)]
     extras: list = []
@@ -889,11 +746,7 @@ def from_specs(steps: list, start=(4, 12, 30), start_size: int = 3, heading: int
     c = Course(np.stack(platforms), np.zeros(3), 0.0, level=0, specs=[s for s, _ in steps], name=name,
                extra=np.array(extras, dtype=np.int64).reshape(-1, 3), ice=ice, shapes=shaped, slime=pads,
                ladders=np.array(ladder_cells, dtype=np.int64).reshape(-1, 4))
-    centres = c.centers()
-    c.spawn = centres[0].copy()
-    d = centres[1] - centres[0]
-    c.spawn_yaw = float(math.atan2(-d[0], -d[2]))
-    return c
+    return face_next(c)
 
 
 def path_remaining(course: Course) -> np.ndarray:

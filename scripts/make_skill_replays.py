@@ -21,221 +21,34 @@ Each --set is a course file followed by the run folders that played it, in any o
 set by its courses and checks the file against the set's own construction (below), so a file that differs from it
 stops the build.
 
-The user asked on 29 October 2026 for replays of head hitters, slime, ice and
-every other new kind. The policy is the shipped one network,
-results/combined_policy.pt (the distilled student ``combined-distill``,
-iteration 899; provenance in results/combined_policy_provenance.json; its
-config's skills are basic, advanced and extra). The skills are the ones added
-after levels 0-5, which the one network covers and results/final_policy.pt
-(levels 0-5 and obstacles only) does not.
+The policy is the one network, results/combined_policy.pt (``combined-distill`` iteration 899; provenance in
+results/combined_policy_provenance.json), on the skills added after levels 0-5. Every set was fixed before any of
+its outcomes was seen, on seed families no policy was trained, chosen or tested on:
 
-The first 45 courses, fixed on 29 October 2026 before any outcome was seen:
+* 45 courses as ``parkour.train.skill_sets`` builds a held-out set, on families 42 (extra levels 9-14, seeds 0-3;
+  advanced levels 6-8, seeds 0-2) and 43 (ice levels 15-20, seeds 0-1); ``courses`` checks that the same
+  construction on the validation families gives ``skill_sets("validation")``.
+* 20 one-type courses: each shaped block type of level 12, two courses each, from ``default_rng([2026, 44, k])``.
+  The bots play results/games/skill-replays-courses-65.json (these 65).
+* one neo per course (scripts/make_neo_showcase_courses.py, family 45) and the shapes no level trains
+  (scripts/make_untrained_shape_courses.py); on the neo courses the planner (results/final_policy.pt with
+  ``parkour.neo_assist``'s search) plays too.
 
-* extra kinds, global levels 9-14 (9 head hitter, 10 hard head hitter,
-  11 ice run-up, 12 shaped blocks, 13 slime, 14 ladders): seeds 0-3 of each
-  level, seed family 42;
-* the advanced levels, global levels 6-8 (neos around a wall, runway or
-  momentum jumps, jumps 3 blocks sideways): seeds 0-2 of each level, seed
-  family 42 (kind token "neo", course ids neo-<level>-<seed>, as in the
-  course file; only some of these courses have a neo, see "own jumps" below);
-* ice courses, global levels 15-20 (basic levels 0-5 with ice on 30% of the
-  platforms, SKILL_ICE_PROB): seeds 0-1 of each level, seed family 43.
+Recordings (each in its own folder, archived under results/games/):
 
-These 45 courses, no obstacles, are built exactly as parkour.train.skill_sets
-builds a group's held-out standard set (the group's level table from
-skill_tables / SKILL_GROUPS, held_out_courses with the family, the same lo..hi
-filter and relabel to global level ids; ice through the basic table with
-ice_prob=SKILL_ICE_PROB and level + ICE_GROUP[0]), only from seed family 42 or
-43 instead of the validation or test families. n_jumps is 10: the generator
-draws up to 10 jumps and stops at 16 platforms (courses.MAX_PLATFORMS) or when
-no jump fits in 30 tries, and it adds a step onto the runway before every
-runway jump and an exit jump after every shaped block and slime pad. So a
-course has 1 to 10 drawn jumps and 1 to 15 platform-to-platform jumps.
-
-The 20 one-type courses, added the same day at the user's request (a replay
-of every trained block type, fence posts and wall posts included), after the
-first 45 had been played in offline physics and the first 14 in real
-Minecraft, and before any of the 20 was played:
-
-* one block type per course, global level 12 (the shaped-blocks level, local
-  level 3 of configs/jump_levels_extra.json): for each of its 10 types, k = 0..9
-  in the order bottom_slab, soul_sand, dirt_path, enchanting_table,
-  daylight_detector, bottom_trapdoor, carpet, fence_post, wall_post, end_rod
-  (checked against the set of "block" values in that level's specs), seeds 0
-  and 1 from the stream numpy default_rng([2026, 44, k]): courses.generate on
-  the extra group's table, on a copy whose shaped level keeps only the specs
-  of that type, so every shaped jump on the course uses that one type;
-  n_jumps 10, no obstacles, level label 12. Kind "shaped: <type>". The shapes
-  of configs/block_shapes.json that no training level uses (top slab, top
-  trapdoor, iron bars, stairs) are left out; family 44 with k = 10..13 is
-  scripts/make_untrained_shape_courses.py's untrained-shape set (separate
-  streams, written after this set).
-
-65 courses in all. Families 42, 43 and 44 (k = 0..9) had never been used (0-5,
-7, 11-17 and 99 were in use; 18-39 are the routing work's, 40-41 the
-single-neo sets), so no policy was trained, chosen or tested on these courses.
-``courses`` checks that the same construction with the validation families
-gives skill_sets("validation")'s courses, and writes {"courses": [...]} for
-``parkour.live --courses-file`` (Course.to_json plus each course's kind,
-family and id for the page). The first 45 were written first to
-results/games/skill-replays-courses.json (kept as it is); the file the bots
-play is results/games/skill-replays-courses-65.json, whose first 45 courses
-are those.
-
-Recordings of the 65 courses (each in its own new folder; keep these folders as they are):
-
-    CUDA_VISIBLE_DEVICES=-1 .venv/Scripts/python.exe -m parkour.live --offline --checkpoint results/combined_policy.pt
-        --courses-file results/games/skill-replays-courses-65.json --out results/games/skill-replays-offline-65
-    CUDA_VISIBLE_DEVICES=-1 .venv/Scripts/python.exe -m parkour.live --checkpoint results/combined_policy.pt
-        --courses-file results/games/skill-replays-courses-65.json --out results/games/skill-replays-live-65
-
-The earlier folders results/games/skill-replays-offline (the first 45
-courses, complete) and results/games/skill-replays-live (real Minecraft,
-stopped at course 14: a carpet with air below it breaks in vanilla Minecraft;
-no summary.json) were played from skill-replays-courses.json and are kept as
-evidence only. The page is built from the two -65 runs.
-
-Two sets were added the same evening, after the user saw that no replay shows
-a neo done (the nine advanced-level courses hold three neos, and the one
-network fell at each) and asked for stairs; each was fixed before any of its
-outcomes was seen:
-
-* one neo per course: results/games/skill-replays-courses-neo.json, written by
-  scripts/make_neo_showcase_courses.py (parkour.neo_assist.single_neo_courses
-  with its own seed family 45, never used before: of its first 32 courses,
-  which hold each of the 32 single-neo types of levels 6 and 7 once, the
-  even-numbered ones, so 16 types, each the neo of one course; the other nine
-  jumps are ordinary jumps of levels 0-5). Each course names its neo:
-  neo_jump (the takeoff platform; the neo is the jump from it to the next
-  one), neo_type (the index in single_neo_types) and neo_spec. Kind
-  "neo-single", course ids neo-single-<i>.
-* block shapes no training level uses: results/games/skill-replays-courses-untrained.json,
-  written by scripts/make_untrained_shape_courses.py: stairs, top slab, top
-  trapdoor and iron bars, two courses each, from the streams
-  default_rng([2026, 44, k]) with k = 10..13 (continuing the one-type courses'
-  k = 0..9 in family 44): courses.generate on the extra group's table, its
-  shaped-blocks level keeping only the dirt-path specs (the end-rod specs for
-  iron bars) with the block swapped, every stairs platform turned to rise in
-  the direction of travel. Kind "untrained: <shape>", course ids
-  untrained-<shape>-<seed>; based_on names the trained type whose jumps were used.
-
-The one network plays both sets; on the one-neo courses the planner plays too:
-results/final_policy.pt with parkour.neo_assist's search, set to plan every
-jump (parkour.live --assist: when the bot first stands on a takeoff it pauses,
-a cross-entropy search over the bot's discrete actions, the policy's action
-set (with the setting's prior 0 the policy is not consulted), in the
-simulator's physics from the bot's exact state, looks for a sequence that
-lands on the next platform, the bot checks it with prismarine-physics on its
-own world and plays it; when a takeoff's first search finds none it brakes to
-a stop and searches once more, and when that one finds none too the policy
-plays the jump; the policy plays every tick without a plan, the first of each
-course included). The planner's policy is results/final_policy.pt as saved
-from runs/obstacles-g995/checkpoints/best.pt at iteration 699 without the
-optimizer state (so the two files' hashes differ): the builder reads the
-iteration and the source from the checkpoint and, where runs/ has that file,
-checks that the weights are the same. The setting is the one chosen on the
-single-neo validation set (family 40, results/neo/assist_validation.jsonl,
-where results/final_policy.pt alone, row "single V0: final policy alone",
-completed none of the courses):
-
-    CUDA_VISIBLE_DEVICES=-1 .venv/Scripts/python.exe -m parkour.live [--offline] --checkpoint results/combined_policy.pt
-        --courses-file results/games/skill-replays-courses-neo.json --out runs/skill-replays-neo-network-<live|offline>
-    CUDA_VISIBLE_DEVICES=-1 .venv/Scripts/python.exe -m parkour.live [--offline] --checkpoint results/final_policy.pt
+    python -m parkour.live [--offline] --checkpoint results/combined_policy.pt
+        --courses-file results/games/skill-replays-courses-65.json --out results/games/skill-replays-<live|offline>-65
+    python -m parkour.live [--offline] --checkpoint results/final_policy.pt
         --courses-file results/games/skill-replays-courses-neo.json --out runs/skill-replays-neo-planner-<live|offline>
         --assist '{"jumps": "all", "retries": 1, "brake": 14, "retry_horizon": 48, "restarts": 3}'
-    CUDA_VISIBLE_DEVICES=-1 .venv/Scripts/python.exe -m parkour.live [--offline] --checkpoint results/combined_policy.pt
-        --courses-file results/games/skill-replays-courses-untrained.json --out runs/skill-replays-untrained-<live|offline>
 
-(each summary.json holds the planner's whole config, which the builder checks
-against that --assist JSON with AssistConfig's other defaults and batch 1;
-the folders are archived under results/games/ with the same names). The
-planner is not the one network: the search, with an exact model of the
-game's physics, plans the jumps, and results/final_policy.pt plays every move
-without a plan; it measures what the bot does when it plans its jumps.
-
-``page`` turns the runs into results/skill_replays.html
-(scripts/skill_replays_template.html). A recording is a place (real Minecraft
-or offline physics) and a player: "one network" (results/combined_policy.pt
-alone) or "planner" (results/final_policy.pt with the search); every course
-has the one network's two recordings, the one-neo courses also the planner's
-two. Every course of every set from every run, in the frame format of the
-showcase replay export
-(exports/advanced-ice-replays/README.md on branch
-codex/advanced-ice-replay-export-20261029, columns x y z vx vy vz yaw
-on_ground jump_ticks platform_reached): frames[0] is the recorded start state
-(the episode's init), frames[t + 1] the state after actions[t] (traj[t];
-bridge/policy.js Episode: the first action is chosen on the start state,
-every later tick records the state and then acts, and the tick that ends the
-episode acts no more, so ticks = len(traj) = len(actions); parkour/live.py
-replay() re-simulates the same way), yaw accumulated from the start yaw by
-each action's YAW_STEPS_DEG turn, deg * pi / 180, and wrapped as
-bridge/policy.js wrapYaw does after every turn (the bots' order), and the
-platform reached per tick by bridge/policy.js's standing rule (on the ground,
-within 1e-6 of a platform's top and overlapping its footprint by the 0.3
-half-width, a shaped platform's own top and footprint; the highest index
-counts and the reached index never decreases). Positions and velocities are
-rounded to 6 decimals in the page. Every block the physics has is drawn:
-stone, ice and slime platforms (course.ice / course.slime are platform
-indices), shaped platforms box by box from configs/block_shapes.json,
-ladders from their ladder_<facing> boxes, and the extra cells, each with the
-role the generator gave it (parkour.courses _ceiling: head-hitter roof,
-_neo_wall: neo wall, _ladder: the wall under a ladder target), found by
-rebuilding those cells from the course's own jump specs. Real Minecraft also
-has a structure_void block (no collision box) under every carpet platform
-(bridge/parkour_bot.js) where the simulator and the offline bot have air; it
-is not drawn.
-
-Per course the page also gets each jump's leg kind ("drawn" from the level
-tables, or added by the generator: "runway", the step onto the next jump's
-runway; "exit", the fixed jump off a shaped block; "bounce_exit", the jump off
-a slime pad; each checked against the key the generator gives it), the jump
-that placed every extra cell, and the kind's own jumps: the jumps of the
-kind's own feature (head hitter _hh, ice run-up _ice1, shaped _b, slime
-_slime, ladder _ladder; the advanced levels: _neo, runway jumps _run, and
-jumps 3 blocks sideways; ice courses: every jump onto or off an ice platform;
-the one-neo courses: the neo; the never-trained shapes: the landings on the
-shape). An own jump counts as reached when the bot stood on its takeoff (for a
-runway jump, the runway) and as passed when it reached the next platform
-(after a shaped block or a slime pad, the exit platform after it), from the
-recorded platform reached. A neo counts as done when the platform reached
-took the value of the neo's takeoff and then of its target (the bot stood on
-the takeoff before on any later platform, then on the target before on any
-later one: the rule of parkour.neo_assist.neo_done); the page counts that from
-the embedded frames.
-
-The planner's records hold its searches, not its plans: bridge/policy.js
-Episode.record writes "assist", one entry per request of bridge/assist.js
-(the tick, the takeoff, the kind: takeoff or retry, whether the search found a
-sequence, whether prismarine-physics verified it, whether it was played,
-whether the bot braked, the search rounds and seconds), and the actions,
-which do not say where they came from. The ticks a plan played follow from
-the rules that made them: parkour.neo_assist.search cuts every sequence at the
-tick it first stands on its target, and the episode takes the next request on
-the tick its queue empties; a brake is brake_plan's keys ("back" for up to 6
-ticks, then none; ``brake`` ticks in all) and the retry comes on the tick it
-ends. Only a takeoff's first search brakes when it finds nothing (bridge/assist.js
-and parkour.neo_assist brake while the attempt is within ``retries``, 1 here);
-when the second search finds nothing too, the policy plays the jump. So a
-played plan's actions are the recorded actions from its search's tick to the
-first tick on which the bot stands on the plan's target (the target from the
-run's courses.json: assist_targets), a brake's the next ``brake`` ticks, and
-every other tick's action is the policy's. The builder checks it: every played
-plan reaches its target within the plan's horizon, the next search comes on
-exactly the tick the plan ends (or the plan ends the episode on the goal), a
-search brakes exactly when it is a takeoff's first and found nothing, every
-brake's actions have brake_plan's form and its retry comes on the tick it ends,
-no search falls inside a plan or a brake, the searches add up to summary.json's
-counts, and the run's assist fields equal parkour.neo_assist.assist_fields for
-its config.
-
-The builder checks that every course has exactly one episode per run, frames =
-ticks + 1, the replayed platform equals the bot's, every result equals
-summary.json, the simulator's result for a course is the same in every
-recording of the same player (the one network's simulator run plays the
-network; the planner's, parkour.neo_assist.evaluate_assisted, plays the
-planner), every extra cell has exactly one role and one jump, and the embedded
-JSON cannot end the page's <script> element. These are post-training
-recordings on fresh showcase courses, not benchmark results.
+``page`` builds results/skill_replays.html (scripts/skill_replays_template.html): every course of every run as
+frames (frames[0] the start, frames[t + 1] the state after actions[t], yaw turned and wrapped as bridge/policy.js
+does, the platform reached by its standing rule), every block drawn with the role the generator gave it, each
+kind's own jumps counted as reached and passed, and a neo as done by ``parkour.neo_assist.neo_done``'s rule. It
+checks one episode per course and run, the replayed platforms against the bot's, the results against
+summary.json, the planner's searches against its rules and config, and that every extra cell has one role. These
+are post-training showcase recordings, not benchmark results.
 """
 from __future__ import annotations
 

@@ -2,11 +2,8 @@
 
     python -m parkour.train --run NAME [--iterations 3000] [--curriculum adaptive]
 
-Everything runs on the GPU: thousands of environments step in parallel in the
-batched simulator, and the network trains on the same device. Training
-courses are freshly generated as the run goes on; evaluation uses a fixed
-held-out set of courses (different seeds, checked to share no course with
-training) at every difficulty level. Results go to runs/NAME/.
+Thousands of environments step in parallel on the GPU. Training courses are generated as the run goes; evaluation
+uses fixed held-out courses (other seeds, none equal to a training course). Results go to runs/NAME/.
 """
 from __future__ import annotations
 
@@ -25,21 +22,20 @@ import numpy as np
 import torch
 
 from . import courses as C
-from . import physics
-from .env import ACTION_DIMS, OBS_DIM, OBS_DIM_EXT, OBS_DIM_WATER, CoursePool, EnvConfig, LevelSampler, ParkourEnv, RewardConfig
-from .model import ActorCritic, RunningNorm
+from .env import (ACTION_DIMS, OBS_DIM, OBS_DIM_EXT, OBS_DIM_WATER, CoursePool, EnvConfig, FirstEpisode, LevelSampler,
+                  ParkourEnv, RewardConfig)
+from .model import ActorCritic, RunningNorm, load_model
 from .paths import RUNS
 
-TEST_SEED_FAMILY = 1  # numpy SeedSequence entropy [2026, family, ...]; training uses family 0
+TEST_SEED_FAMILY = 1  # course seeds are [2026, family, ...]; training uses family 0
 OBSTACLE_TEST_FAMILY = 4  # held-out courses with obstacles
 VALIDATION_FAMILY = 2  # model selection (best.pt); the test families are only reported
 OBSTACLE_VALIDATION_FAMILY = 5
-ICE_TEST_FAMILY = 16  # skills mode: basic levels with ice on 30% of platforms (16 and 17 were unused)
+ICE_TEST_FAMILY = 16  # skills mode: basic levels with ice on 30% of platforms
 ICE_VALIDATION_FAMILY = 17
 
-# Skills mode (--skills, docs/combine_policies.md): every training course comes from one specialist's own
-# level table, so every jump on it is one its teacher trained on. Global level ids: basic 0-5, advanced
-# 6-8, extra 9-14; the held-out ice group (basic levels with ice) is 15-20.
+# Skills mode (--skills, docs/combine_policies.md): each training course comes from one specialist's level table.
+# Global level ids: basic 0-5, advanced 6-8, extra 9-14, held-out ice 15-20.
 SKILL_GROUPS = {  # group -> (level table keywords, first and last local level, first global id)
     "basic": ({}, 0, 5, 0),
     "advanced": ({"advanced": True}, 6, 8, 6),
@@ -72,10 +68,8 @@ def skill_tables(groups) -> dict:
 
 
 def skill_sets(split: str, per_level: int, n_jumps: int, groups=("basic", "advanced", "extra"), ice: bool = True) -> dict:
-    """Held-out courses of skills mode: group -> {"standard": [...], "obstacles": [...]}, global level ids.
-
-    ``split`` "validation" uses families 2 and 5 (ice 17), "test" 1 and 4 (ice 16). Each group's courses are the
-    specialist's own held-out courses at its levels (same table, family and per-level seeds), relabelled."""
+    """Held-out courses of skills mode: group -> {"standard": [...], "obstacles": [...]}, relabelled with global
+    level ids. ``split``: "validation" (families 2, 5, ice 17) or "test" (1, 4, ice 16)."""
     if split == "validation":
         fam, ofam, ifam = VALIDATION_FAMILY, OBSTACLE_VALIDATION_FAMILY, ICE_VALIDATION_FAMILY
     elif split == "test":
@@ -126,10 +120,8 @@ def level_columns(per_level: dict, key: str, n_levels: int) -> list:
 
 
 def expand_to_water(state: dict) -> dict:
-    """A standard-observation network's weights (``OBS_DIM`` inputs) for one with the water observation
-    (``OBS_DIM_WATER``, whose first ``OBS_DIM`` inputs are the standard ones): the first layers' new input columns
-    zero, so it acts and values exactly as before whatever the water inputs read; the normaliser's new columns
-    mean 0 and variance 1 (its shared count stays, so they stay near that: the water inputs are within a few units)."""
+    """A standard network's weights widened to the water observation: the new input columns are zero (so it acts
+    exactly as before) and normalised with mean 0, variance 1."""
     out = dict(state)
     extra = OBS_DIM_WATER - OBS_DIM
     if state["norm.mean"].shape[0] != OBS_DIM:
@@ -145,12 +137,7 @@ def expand_to_water(state: dict) -> dict:
 
 def load_frozen(path: str, device) -> ActorCritic:
     """A teacher: the checkpoint's network with its own observation normaliser, frozen."""
-    ck = torch.load(path, map_location=device, weights_only=False)
-    cfg = ck.get("config", {})
-    model = ActorCritic(obs_dim=ck["model"]["norm.mean"].shape[0], hidden=tuple(cfg.get("hidden", (512, 256, 128))),
-                        hidden_parts=tuple(p for p in cfg.get("hide", "").split(",") if p)).to(device)
-    model.load_state_dict(ck["model"])
-    model.eval()
+    model = load_model(path, device)
     for p in model.parameters():
         p.requires_grad_(False)
     return model
@@ -198,15 +185,12 @@ def distill_kl(student_logits, teacher_lp: torch.Tensor) -> torch.Tensor:
 
 @dataclass
 class TrainConfig:
-    """Every setting of a training run. Each field is also a command-line flag (``--field-name``).
-
-    The defaults are the PPO and environment settings the reported results use; experiments change them
-    through flags, never by editing the defaults (HANDOFF.md section 5).
-    """
+    """Every setting of a training run; each field is a command-line flag (``--field-name``). The defaults are the
+    reported results' settings: change them through flags, never here (HANDOFF.md section 5)."""
     run: str = "dev"
     seed: int = 0
     device: str = "cuda"
-    gpu_mem_fraction: float = 0.0  # >0: cap this process at that share of GPU memory (0.75 while the user games)
+    gpu_mem_fraction: float = 0.0  # >0: cap this process's share of GPU memory
     gpu_duty: float = 1.0  # <1: sleep after each iteration so the GPU works at most this share of the time
     threads: int = 0  # >0: torch CPU threads
     num_envs: int = 16384
@@ -221,7 +205,7 @@ class TrainConfig:
     ent_coef: float = 0.005
     vf_coef: float = 1.0
     max_grad_norm: float = 1.0
-    # Stability (added after two catastrophic updates in the first runs; see docs/design.md):
+    # Stability (docs/design.md):
     dual_clip: float = 3.0  # bound the objective at dual_clip * A for negative advantages
     target_kl: float = 0.01  # learning rate adapts to keep the per-minibatch KL near this
     kl_stop: float = 0.05  # skip the rest of an update once a minibatch's KL exceeds this
@@ -247,16 +231,12 @@ class TrainConfig:
     init_from: str = ""
     hide: str = ""  # comma-separated observation parts the policy must not see, e.g. "platforms"
     extended_obs: bool = False  # far scan and landing memory (env.OBS_LAYOUT_EXT)
-    # The water observation (env.OBS_LAYOUT_WATER, parkour.water): a standard checkpoint (--init-from) is widened to
-    # it by expand_to_water, so the network starts as it was; off by default.
-    water_obs: bool = False
-    # Learning from demonstrations (parkour.neo_demos): a behaviour-cloning loss on the
-    # demonstrations' (observation, action) pairs next to PPO, and pool slots whose courses start
-    # where a demonstration starts (takeoff, the jump, an easy platform). Slots are never refreshed.
+    water_obs: bool = False  # env.OBS_LAYOUT_WATER; an --init-from standard checkpoint is widened (expand_to_water)
+    # Learning from demonstrations (parkour.neo_demos): a behaviour-cloning loss next to PPO, and pool slots whose
+    # courses start where a demonstration starts.
     demos: str = ""
     bc_coef: float = 0.0
-    bc_decay: bool = False  # with --bc-decay the behaviour-cloning weight falls linearly to 0 over the run
-    # (the CLI makes every bool flag default to off, so all neo runs used a constant weight)
+    bc_decay: bool = False  # the behaviour-cloning weight falls linearly to 0 over the run
     bc_batch: int = 4096
     demo_courses: int = 0
     demo_level: int = 6
@@ -267,23 +247,17 @@ class TrainConfig:
     advanced: bool = False  # add levels 6-8: neos, double neos, momentum and wide jumps
     extra: bool = False  # add the head-hitter and ice run-up levels (configs/jump_levels_extra.json) after those
     save_at: str = ""  # comma-separated update counts at which to keep a snapshot (0 = untrained)
-    # One network for every skill (docs/combine_policies.md), all off by default. --skills basic,advanced,extra:
-    # each training course comes from one group's own level table (global level ids, SKILL_GROUPS; ice only on
-    # basic courses, with --ice-prob); validation and test are each group's own held-out sets plus the ice sets
-    # (families 17/16); best.pt = the highest mean over the groups basic, ice, advanced and extra. Needs
-    # --test-once. --teachers basic=CKPT,advanced=CKPT,extra=CKPT with --distill-coef W adds
-    # W * KL(teacher || student) on each course's group next to PPO; --distill-decay lowers W linearly to 0.
+    # One network for every skill (docs/combine_policies.md): --skills basic,advanced,extra trains on each group's
+    # own levels (SKILL_GROUPS) and selects on the mean over the groups (needs --test-once). --teachers
+    # basic=CKPT,... with --distill-coef W adds W * KL(teacher || student) next to PPO.
     skills: str = ""
     teachers: str = ""
     distill_coef: float = 0.0
     distill_decay: bool = False
-    # Comma-separated sampling weight per training level (fixed, replaces --curriculum), e.g. to train the weakest
-    # levels more while the others stay in the mix; off by default.
+    # Fixed sampling weight per training level, comma-separated (replaces --curriculum).
     level_weights: str = ""
-    # The neo skill (parkour.neo_skill), off by default: --segments BANK makes every training episode a neo's block
-    # only, started from the bank's states (python -m parkour.neo_skill bank), with the neo types as the levels.
-    # --segment-base CKPT: the policy the skill hands back to (frozen) plays the jump after the block inside each
-    # episode, which then ends one platform later; its ticks are left out of the policy loss.
+    # The neo skill (parkour.neo_skill): --segments BANK trains on neo blocks started from the bank's states;
+    # --segment-base CKPT plays (frozen) the jump after each block, outside the policy loss.
     segments: str = ""
     segment_base: str = ""
 
@@ -295,11 +269,8 @@ def course_hash(c: C.Course) -> str:
 
 def held_out_courses(levels, per_level: int, n_jumps: int, obstacle_prob: float = 0.0,
                      family: int = TEST_SEED_FAMILY, ice_prob: float = 0.0) -> list[C.Course]:
-    """The fixed held-out courses of one seed family: ``per_level`` courses of ``n_jumps`` jumps per level.
-
-    Level L's courses come from ``numpy.random.default_rng([2026, family, L])``, so the same family always
-    gives exactly the same courses (family 1 test, 2 validation, 4 obstacle test, 5 obstacle validation).
-    """
+    """The fixed held-out courses of one seed family: ``per_level`` courses of ``n_jumps`` jumps per level, level L
+    from ``default_rng([2026, family, L])``."""
     out = []
     for L in range(len(levels)):
         rng = np.random.default_rng([2026, family, L])
@@ -385,80 +356,53 @@ def demo_dataset(demos: list[dict], extended: bool, device, chunk: int = 4096):
 
 def evaluate(model: ActorCritic, pool: CoursePool, device, stall_ticks: int, deterministic: bool = True,
              max_ticks: int = 4000, settle: int = 0, per_course: bool = False, fall_rule: str = "local") -> dict:
-    """First episode on every course of ``pool``.
-
-    ``settle`` ticks without input are simulated before the policy starts, as
-    the live bot stands on the start block after its teleport.
-    """
+    """The first episode on every course of ``pool``, after ``settle`` idle ticks (as the live bot)."""
     n = pool.size
     env = ParkourEnv(pool, EnvConfig(num_envs=n, stall_ticks=stall_ticks, max_ticks=max_ticks, fall_rule=fall_rule,
                                      extended_obs=model.obs_dim == OBS_DIM_EXT,
                                      water_obs=model.obs_dim == OBS_DIM_WATER), sampler=None)
-    obs = env.reset_all(torch.arange(n, device=device))
-    if settle:
-        idle = torch.zeros(n, 6, dtype=torch.bool, device=device)
-        for _ in range(settle):
-            env.state = physics.simulate(pool.world, env.course, env.state, idle)
-        env.dist = env._distance(env.state.pos, env.course, env.cp)
-        env.reset_memory(torch.ones(n, dtype=torch.bool, device=device))
-        obs = env.observe()
-    finished = torch.zeros(n, dtype=torch.bool, device=device)
-    success = torch.zeros(n, dtype=torch.bool, device=device)
-    fell = torch.zeros(n, dtype=torch.bool, device=device)
-    length = torch.zeros(n, dtype=torch.int64, device=device)
-    prog = torch.zeros(n, dtype=torch.float64, device=device)
+    env.reset_all(torch.arange(n, device=device))
+    obs = env.settle(settle)
+    ep = FirstEpisode(n, device)
     with torch.no_grad():
         for t in range(max_ticks):
             a, _, _ = model.act(obs, deterministic=deterministic)
             obs, _, _, _, _, info = env.step(a)
-            first = info["done"] & ~finished
-            success |= first & info["success"]
-            fell |= first & info["fell"]
-            length = torch.where(first, info["ep_len"], length)
-            prog = torch.where(first, info["progress_frac"], prog)
-            finished |= info["done"]
-            if t % 25 == 0 and bool(finished.all()):
+            ep.record(info)
+            if t % 25 == 0 and bool(ep.finished.all()):
                 break
-    lv = pool.level.cpu().numpy()
-    s, f, ln, pr = (t.cpu().numpy() for t in (success, fell, length, prog))
-    per_level = {}
-    for L in sorted(set(lv.tolist())):
-        m = lv == L
-        per_level[int(L)] = {"success": float(s[m].mean()), "fell": float(f[m].mean()),
-                             "progress": float(pr[m].mean()), "ticks_success": float(ln[m & s].mean()) if (m & s).any() else None,
-                             "n": int(m.sum())}
-    out = {"success": float(s.mean()), "per_level": per_level}
-    if per_course:
-        out["per_course"] = {"success": s.tolist(), "fell": f.tolist(), "ticks": ln.tolist(), "progress": pr.tolist()}
+    out = ep.results(pool.level)
+    if not per_course:
+        del out["per_course"]
     return out
 
 
 def evaluate_course_batches(model, courses, device, stall_ticks, batch_size, compact_ice=False):
-    """Same independent episodes, with only one batch's course grids on the GPU."""
+    """``evaluate`` on ``courses`` in batches, with only one batch's course grids on the GPU."""
     parts = []
-    if torch.device(device).type == 'cuda':
-        torch.cuda.empty_cache()
     for start in range(0, len(courses), batch_size):
+        if torch.device(device).type == "cuda":
+            torch.cuda.empty_cache()  # cached grids of other sizes can fill the GPU memory
         chunk = courses[start:start + batch_size]
-        batch_pool = CoursePool(chunk, device, C.GRID, compact_ice=compact_ice)
-        parts.append((len(chunk), evaluate(model, batch_pool, device, stall_ticks)))
-        del batch_pool
-        if torch.device(device).type == 'cuda':
-            # Retaining many differently sized cached grids can fill VRAM even
-            # though the live tensors fit. Release only unused allocator blocks.
-            torch.cuda.empty_cache()
-    per_level = {}
-    levels = sorted({L for _, result in parts for L in result['per_level']})
-    for L in levels:
-        rows = [r['per_level'][L] for _, r in parts if L in r['per_level']]
-        n = sum(r['n'] for r in rows)
-        row = {k: sum(r[k] * r['n'] for r in rows) / n for k in ('success', 'fell', 'progress')}
-        successes = sum(r['n'] * r['success'] for r in rows if r.get('ticks_success') is not None)
-        row['ticks_success'] = (sum(r['ticks_success'] * r['n'] * r['success'] for r in rows
-                                   if r.get('ticks_success') is not None) / successes) if successes else None
-        row['n'] = n
-        per_level[L] = row
-    return {'success': sum(n * r['success'] for n, r in parts) / len(courses), 'per_level': per_level}
+        parts.append((len(chunk), evaluate(model, CoursePool(chunk, device, C.GRID, compact_ice=compact_ice), device,
+                                           stall_ticks)))
+    return {"success": sum(n * r["success"] for n, r in parts) / len(courses),
+            "per_level": merge_levels([r["per_level"] for _, r in parts])}
+
+
+def merge_levels(parts: list[dict]) -> dict:
+    """Per-level results of several batches as one (means weighted by course count)."""
+    out = {}
+    for L in sorted({L for p in parts for L in p}):
+        rows = [p[L] for p in parts if L in p]
+        n = sum(r["n"] for r in rows)
+        row = {key: sum(r[key] * r["n"] for r in rows) / n for key in ("success", "fell", "progress")}
+        timed = [r for r in rows if r.get("ticks_success") is not None]
+        won = sum(r["n"] * r["success"] for r in timed)
+        row["ticks_success"] = sum(r["ticks_success"] * r["n"] * r["success"] for r in timed) / won if won else None
+        row["n"] = n
+        out[L] = row
+    return out
 
 
 def _save(obj, path: Path):
@@ -474,16 +418,12 @@ def _save(obj, path: Path):
 
 
 def train(cfg: TrainConfig) -> Path:
-    """Run PPO training with ``cfg`` and return the run directory (runs/NAME).
+    """Run PPO training with ``cfg``; return the run directory (runs/NAME).
 
-    Each iteration collects ``rollout`` ticks from ``num_envs`` parallel environments, computes GAE
-    advantages (time-limit truncations are bootstrapped from the value of the final observation), and runs
-    ``epochs`` x ``minibatches`` clipped PPO updates with dual clipping, value clipping, an entropy bonus,
-    gradient clipping and a KL-adaptive learning rate (an update stops early above ``kl_stop``). The
-    curriculum (``LevelSampler``) moves to harder levels as the agent succeeds. Every ``eval_every``
-    iterations the policy is evaluated on the validation family (which picks ``checkpoints/best.pt``) and,
-    unless ``test_once``, on the test families, which are only reported. Logs: train_log.csv,
-    eval_log.csv, eval_val_log.csv, summary.json.
+    Each iteration collects ``rollout`` ticks from ``num_envs`` environments, computes GAE advantages, and runs
+    ``epochs`` x ``minibatches`` clipped PPO updates (dual clip, value clip, entropy bonus, KL-adaptive learning
+    rate). Every ``eval_every`` iterations the validation family picks ``checkpoints/best.pt``; the test families
+    are only reported.
     """
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
@@ -571,13 +511,13 @@ def train(cfg: TrainConfig) -> Path:
     if n_demo:
         pick = np.random.default_rng([2026, 3, cfg.seed]).choice(len(demos), n_demo, replace=False)
         train_courses[:n_demo] = [demo_course(demos[i], cfg.demo_level) for i in pick]
-    banked = bank.courses if bank is not None else []  # (a bank's courses may have slime, ice or shapes: parkour.slime)
+    banked = bank.courses if bank is not None else []  # (may have slime, ice, shapes or water)
     pool = CoursePool(train_courses, dev, C.GRID, ice=cfg.ice_prob > 0 or any(sp.ice or sp.bounce for L in levels for sp in L)
                       or any(c.ice or c.slime for c in banked), compact_ice=cfg.compact_ice,
                       shapes=any(bool(sp.block) or sp.ladder for L in levels for sp in L)
                       or any(c.shapes or len(c.ladders) for c in banked),
                       slime=any(sp.bounce for L in levels for sp in L) or any(c.slime for c in banked),
-                      water=any(len(c.water) for c in banked) or None)  # (a water bank: every row's pool)
+                      water=any(len(c.water) for c in banked) or None)
     test_pool = None if cfg.test_once else CoursePool(tests, dev, C.GRID)
     obstacle_pool = CoursePool(obstacle_tests, dev, C.GRID) if obstacle_tests and not cfg.test_once else None
     val_pool = None if cfg.eval_batch_size else CoursePool(vals, dev, C.GRID, compact_ice=cfg.compact_ice)
@@ -695,15 +635,7 @@ def train(cfg: TrainConfig) -> Path:
             for t in range(T):
                 obs_n = model.norm(obs)
                 shadow.update(obs)
-                logits = model.logits(obs_n)
-                acts, logp = [], 0.0
-                for lg in logits:
-                    dist = torch.distributions.Categorical(logits=lg)
-                    a = dist.sample()
-                    acts.append(a)
-                    logp = logp + dist.log_prob(a)
-                action = torch.stack(acts, -1)
-                value = model.value(obs_n)
+                action, logp, value = model.act(obs)
                 if teachers:  # every teacher on every row (no host sync), each row keeps its group's
                     tid = teacher_rows(env, t_table)
                     tl = torch.stack([teacher_logp(tm, obs) for tm in teachers])
@@ -862,8 +794,7 @@ def train(cfg: TrainConfig) -> Path:
                     pool.replace(int(i), c)
             env.rebuild_level_table()
             env.set_level_probs(sampler.probs())
-            # Players on a replaced course restart. The rollout that just ended
-            # bootstrapped from their last observation, as for a time limit.
+            # Players on a replaced course restart (the rollout bootstrapped them as at a time limit).
             moved = torch.isin(env.course, torch.as_tensor(idx, device=dev))
             env.reset_rows(moved)
             obs = env.observe()
@@ -934,7 +865,7 @@ def train(cfg: TrainConfig) -> Path:
         if cfg.gpu_duty < 1:  # leave the GPU idle for the rest of the time (another program, e.g. a game)
             if dev.type == "cuda":
                 torch.cuda.synchronize(dev)
-            # An iteration the watchdog kept suspended (a game, heat) is not busy time: cap at 3x the recent median.
+            # A suspended iteration is not busy time: cap at 3x the recent median.
             busy.append(time.time() - t0)
             work = min(busy[-1], 3 * float(np.median(busy[-20:])))
             time.sleep(work * (1 - cfg.gpu_duty) / max(cfg.gpu_duty, 0.05))
@@ -978,25 +909,32 @@ def train(cfg: TrainConfig) -> Path:
     return out
 
 
-def parse_args(argv=None) -> TrainConfig:
-    """Build a ``TrainConfig`` from command-line flags (one flag per field, ``--reward-*`` for the reward)."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    base = TrainConfig()
-    for f in dataclasses.fields(TrainConfig):
-        if f.name in ("reward", "hidden"):
-            continue
-        if isinstance(getattr(base, f.name), bool):
-            ap.add_argument("--" + f.name.replace("_", "-"), action="store_true")
-            continue
-        ap.add_argument("--" + f.name.replace("_", "-"), type=type(getattr(base, f.name)), default=getattr(base, f.name))
+def parse_config(cls, argv=None, optional_bools: bool = False, **parser_kw):
+    """Build a config dataclass ``cls`` from command-line flags: one ``--field-name`` per field, ``--reward-*``
+    for its ``RewardConfig`` and ``--hidden 512,256,128``. A bool field is a ``store_true`` flag, or with
+    ``optional_bools`` a ``--flag/--no-flag`` pair defaulting to the field's value."""
+    ap = argparse.ArgumentParser(**parser_kw)
+    base = cls()
+    own = [f.name for f in dataclasses.fields(cls) if f.name not in ("reward", "hidden")]
+    for name in own:
+        v, flag = getattr(base, name), "--" + name.replace("_", "-")
+        if isinstance(v, bool):
+            ap.add_argument(flag, action=argparse.BooleanOptionalAction if optional_bools else "store_true",
+                            default=v if optional_bools else False)
+        else:
+            ap.add_argument(flag, type=type(v), default=v)
     for f in dataclasses.fields(RewardConfig):
         ap.add_argument("--reward-" + f.name, type=float, default=getattr(RewardConfig(), f.name))
     ap.add_argument("--hidden", type=str, default=",".join(map(str, base.hidden)))
     a = ap.parse_args(argv)
-    kw = {f.name: getattr(a, f.name) for f in dataclasses.fields(TrainConfig) if f.name not in ("reward", "hidden")}
-    kw["reward"] = RewardConfig(**{f.name: getattr(a, "reward_" + f.name) for f in dataclasses.fields(RewardConfig)})
-    kw["hidden"] = tuple(int(x) for x in a.hidden.split(","))
-    return TrainConfig(**kw)
+    return cls(**{name: getattr(a, name) for name in own},
+               reward=RewardConfig(**{f.name: getattr(a, "reward_" + f.name) for f in dataclasses.fields(RewardConfig)}),
+               hidden=tuple(int(x) for x in a.hidden.split(",") if x))
+
+
+def parse_args(argv=None) -> TrainConfig:
+    """A ``TrainConfig`` from the command line."""
+    return parse_config(TrainConfig, argv, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 
 
 if __name__ == "__main__":

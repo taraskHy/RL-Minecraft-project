@@ -1,16 +1,9 @@
 """A local Minecraft 1.21.4 server with an empty void world for parkour runs.
 
-The server binds to 127.0.0.1 in offline mode, so only programs on this PC
-can join. The bot account ``ParkourBot`` is an operator: it builds each course
-with /fill and places itself on the start block with /tp. These commands are
-the environment's reset, the same as placing blocks in the simulator; during
-an episode the bot only uses ordinary movement controls.
+It binds to 127.0.0.1 in offline mode. The operator bot ``ParkourBot`` builds each course with /fill and
+teleports to the start (the environment's reset); during an episode it uses only movement controls.
 
-The Minecraft EULA must be accepted by the user, once per machine:
-
-    run.cmd accept-eula        (or: python -m parkour.server accept-eula --agree)
-
-Nothing here records that decision on its own.
+The user must accept the Minecraft EULA once per machine: ``run.cmd accept-eula``. Nothing here accepts it.
 """
 from __future__ import annotations
 
@@ -70,7 +63,7 @@ STARTUP_COMMANDS = [
 ]
 
 
-COMMAND_BLOCKS = {"enable-command-block": "true"}  # opt-in: the course builder's panel (bridge/builder_panel.js)
+COMMAND_BLOCKS = {"enable-command-block": "true"}  # opt-in: the course builder's panel (a local-only tool, not in the repository)
 
 
 def offline_uuid(name: str) -> str:
@@ -177,7 +170,7 @@ def main(argv=None):
     r = sub.add_parser("run", help="run the server in this console until you type stop")
     r.add_argument("--port", type=int, default=DEFAULT_PORT)
     r.add_argument("--command-blocks", action="store_true", help="command blocks on (the course builder's panel, "
-                                                                 "for run.cmd builder --no-server)")
+                                                                 "a local-only tool)")
     args = ap.parse_args(argv)
     if args.cmd == "accept-eula":
         if not args.agree:

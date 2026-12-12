@@ -4,16 +4,9 @@
     python -m parkour.jumpeval --advanced ...   (neo and run-up jumps, levels 6-8)
     python -m parkour.jumpeval --extra ...      (the extra kinds of configs/jump_feasibility_extra.json)
 
-Each test course is a 1x1 takeoff block, the jump under test, and one easy
-3x3 platform after it (so the target is not the goal, as in a real course).
-The player starts standing on the takeoff block facing the target, with a yaw
-error from -60 to +60 degrees in 16 steps, and the deterministic policy plays.
-A jump counts as made when the player lands on its target. The table puts the
-learned success next to the scripted strategies' forgiveness from
-parkour.feasibility (configs/jump_feasibility.json); both start from rest on
-the same 1x1 block. Composite kinds keep their second part, as in courses: a
-shaped target is followed by its exit jump (``exit_success``: the exit made
-too), and a slime pad by its exit, which is the jump's target.
+Each test course is a 1x1 takeoff, the jump under test and an easy 3x3 platform after it. The player starts on
+the takeoff with a yaw error from -60 to +60 degrees (16 steps) and the deterministic policy plays; a jump counts
+when it lands on its target. The table sets this next to the scripted forgiveness of parkour.feasibility.
 """
 from __future__ import annotations
 
@@ -23,11 +16,10 @@ import math
 from pathlib import Path
 
 import numpy as np
-import torch
 
 from . import courses as C
 from .env import CoursePool
-from .live import load_model
+from .model import default_device, load_model
 from .paths import CONFIGS
 from .train import evaluate
 
@@ -57,7 +49,7 @@ def main(argv=None):
     ap.add_argument("--advanced", action="store_true", help="neo and run-up jump types (levels 6-8)")
     ap.add_argument("--extra", action="store_true", help="the extra jump kinds (head hitters, ice, shapes, slime, ladders)")
     a = ap.parse_args(argv)
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    dev = default_device()
     model = load_model(Path(a.checkpoint), dev)
     name = ("jump_feasibility_extra.json" if a.extra else
             "jump_feasibility_advanced.json" if a.advanced else "jump_feasibility.json")
