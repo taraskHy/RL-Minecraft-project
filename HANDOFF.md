@@ -153,16 +153,16 @@ between the markers.
 
 <!-- BEGIN AUTO-SNAPSHOT: written by `python -m parkour.handoff`; edits inside are overwritten -->
 
-Generated on top of commit `5a184f9` (2026-12-29 22:09, branch `cleanup/project-docs`): Keep each Windows launcher exit inside its command check
+Generated on top of commit `32f24bb` (2026-12-29 22:10, branch `cleanup/project-docs`): Prune superseded submission files and repair report and replay links
 
 | Document | Last change | Commits since |
 | --- | --- | --- |
-| `HANDOFF.md` | updated together with this snapshot | 0 |
-| `TEAM_STATUS.md` | `8185f1f` 2026-12-29 21:41 | 3 |
-| `README.md` | `709f700` 2026-12-29 21:45 | 1 |
-| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 7 |
-| `docs/report_draft.md` | `6f31d2e` 2026-12-29 21:44 | 2 |
-| `results/README.md` | `501d12c` 2026-12-29 21:25 | 8 |
+| `HANDOFF.md` | `32f24bb` 2026-12-29 22:10 | 0 |
+| `TEAM_STATUS.md` | `8185f1f` 2026-12-29 21:41 | 4 |
+| `README.md` | `709f700` 2026-12-29 21:45 | 2 |
+| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 8 |
+| `docs/report_draft.md` | `6f31d2e` 2026-12-29 21:44 | 3 |
+| `results/README.md` | `501d12c` 2026-12-29 21:25 | 9 |
 | `results/DATA.md` | updated together with this snapshot | 0 |
 
 <!-- snapshot data: compared by `python -m parkour.handoff --check` -->

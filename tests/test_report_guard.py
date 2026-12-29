@@ -1,10 +1,11 @@
 """Check the report guard and the shared layout for archived bot runs."""
 import gzip
+import subprocess
 
 import pytest
 
 from parkour import report as R
-from scripts import archive_neo_routing_games
+from scripts import archive_neo_routing_games, make_showcase_replays
 
 
 def test_report_stops_without_the_training_runs(monkeypatch, tmp_path):
@@ -42,3 +43,21 @@ def test_bot_archives_use_one_layout(monkeypatch, tmp_path):
         for f in dest.iterdir():
             data = gzip.decompress(f.read_bytes()) if f.suffix == ".gz" else f.read_bytes()
             assert data == (run / f.name.removesuffix(".gz")).read_bytes()
+
+
+def test_showcase_uses_verified_recordings_only_for_missing_default(monkeypatch, tmp_path):
+    def missing(*args):
+        raise subprocess.CalledProcessError(128, args)
+
+    monkeypatch.setattr(make_showcase_replays, "git", missing)
+    recordings = make_showcase_replays.load_recordings(None, None)
+    assert len(recordings["episodes"]) == 45
+    assert recordings["data_commit"] == make_showcase_replays.EXPORT_COMMIT
+    with pytest.raises(subprocess.CalledProcessError):
+        make_showcase_replays.load_recordings(None, "explicit-ref")
+
+    viewer = tmp_path / "showcase.html"
+    monkeypatch.setattr(make_showcase_replays, "VIEWER", viewer)
+    viewer.write_text('<script type="application/json" id="replay-data">{}</script>')
+    with pytest.raises(SystemExit, match="recordings have changed"):
+        make_showcase_replays.load_recordings(None, None)

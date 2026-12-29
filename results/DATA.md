@@ -187,7 +187,7 @@ also appears in the 31-course neo set.
 | [`replay_viewer.html`](replay_viewer.html) | 124 live recordings with the first policy. |
 | [`progress.html`](progress.html), [`theatre.html`](theatre.html) | Training stages and seven ghost races. |
 | [`skill_replays.html`](skill_replays.html), [`replays.html`](replays.html) | 210 recordings on 89 courses. The embedded page uses preview stills in `replays/` (`*.jpg`). |
-| [`showcase_replays.html`](showcase_replays.html) | 45 offline recordings of the advanced and ice policies. The page embeds the data. Rebuilding requires the export at commit `6994797fa6d6f71e41172867e388ff00af940d96` or a copy of `exports/advanced-ice-replays/` via `--dir`. |
+| [`showcase_replays.html`](showcase_replays.html) | 45 offline recordings of the advanced and ice policies. The [builder](../scripts/make_showcase_replays.py) uses the pinned export or verifies the recordings embedded in this page when the revision is unavailable. |
 
 [`videos/`](videos/) holds 1080p MP4 files. `ghost_race_00_tour.mp4` compares
 ten offline snapshots of `progress-demo`. `real_minecraft_*.mp4` records
