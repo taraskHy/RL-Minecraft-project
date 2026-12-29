@@ -147,8 +147,9 @@ def load_frozen(path: str, device) -> ActorCritic:
     """A teacher: the checkpoint's network with its own observation normaliser, frozen."""
     ck = torch.load(path, map_location=device, weights_only=False)
     cfg = ck.get("config", {})
-    model = ActorCritic(obs_dim=ck["model"]["norm.mean"].shape[0], hidden=tuple(cfg.get("hidden", (512, 256, 128))),
-                        hidden_parts=tuple(p for p in cfg.get("hide", "").split(",") if p)).to(device)
+    with torch.random.fork_rng(devices=[]):
+        model = ActorCritic(obs_dim=ck["model"]["norm.mean"].shape[0], hidden=tuple(cfg.get("hidden", (512, 256, 128))),
+                            hidden_parts=tuple(p for p in cfg.get("hide", "").split(",") if p)).to(device)
     model.load_state_dict(ck["model"])
     model.eval()
     for p in model.parameters():
@@ -409,7 +410,10 @@ def evaluate(model: ActorCritic, pool: CoursePool, device, stall_ticks: int, det
     prog = torch.zeros(n, dtype=torch.float64, device=device)
     with torch.no_grad():
         for t in range(max_ticks):
-            a, _, _ = model.act(obs, deterministic=deterministic)
+            if deterministic:
+                a, _, _ = model.act(obs, deterministic=True)
+            else:
+                a, _, _ = model.act(obs, generator=env.rng)
             obs, _, _, _, _, info = env.step(a)
             first = info["done"] & ~finished
             success |= first & info["success"]

@@ -104,18 +104,24 @@ class ActorCritic(nn.Module):
         """State-value estimate V(s) for normalised observations, shape (B,)."""
         return self.critic(obs_n).squeeze(-1)
 
-    def act(self, obs: torch.Tensor, deterministic: bool = False):
+    def act(self, obs: torch.Tensor, deterministic: bool = False, *, generator: torch.Generator | None = None):
         """Choose actions for raw observations ``obs``.
 
         Returns (actions (B, 5), summed log-probability (B,), value (B,)). With ``deterministic`` every
-        component takes its most likely value (used for every evaluation); otherwise it is sampled.
+        component takes its most likely value. Otherwise sample from the supplied or default generator.
         """
         obs_n = self.norm(obs)
         logits = self.logits(obs_n)
         acts, logp = [], 0.0
         for lg in logits:
             dist = torch.distributions.Categorical(logits=lg)
-            a = lg.argmax(-1) if deterministic else dist.sample()
+            if deterministic:
+                a = lg.argmax(-1)
+            elif generator is None:
+                a = dist.sample()
+            else:
+                # Categorical.sample has no generator argument.
+                a = torch.multinomial(dist.probs, 1, replacement=True, generator=generator).squeeze(-1)
             acts.append(a)
             logp = logp + dist.log_prob(a)
         return torch.stack(acts, -1), logp, self.value(obs_n)

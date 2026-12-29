@@ -29,6 +29,17 @@ def test_block_and_switch_cover_k_minus_1_to_k_plus_1():
         assert skill_cps(c) == list(range(max(k - 1, 0), k + 2))
 
 
+def test_jump_readout_uses_the_evaluation_generator():
+    actor = T.ActorCritic(hidden=(8,))
+    policy = NS.JumpReadout(actor, 0.4)
+    obs = torch.zeros(4, actor.obs_dim)
+    before = torch.get_rng_state()
+    actual = policy.act(obs, generator=torch.Generator().manual_seed(47))
+    assert torch.equal(before, torch.get_rng_state())
+    expected = actor.act(obs, generator=torch.Generator().manual_seed(47))
+    assert all(torch.equal(a, b) for a, b in zip(actual, expected))
+
+
 def test_block_rule():
     k, end = torch.tensor([4] * 7), torch.tensor([6] * 7)
     cp = torch.tensor([3, 3, 4, 4, 5, 5, 3])
@@ -108,8 +119,10 @@ def test_a_segment_starts_as_the_switch_hands_over():
     slots["valid"] = torch.ones(n, 1, dtype=torch.bool)
     slots["k"] = torch.tensor([NS.block(c)[0] for c in cs])
     slots["end"] = torch.tensor([NS.block(c)[2] for c in cs])
+    before = torch.get_rng_state()
     seg = NS.SegmentEnv(CoursePool(cs, "cpu", C.GRID), EnvConfig(num_envs=n), slots=slots)
     o = seg.reset_all(torch.arange(n))
+    assert torch.equal(before, torch.get_rng_state())
     assert torch.equal(o, torch.stack(handover))
     assert seg.cp.tolist() == [s["cp"] for s in starts]
 

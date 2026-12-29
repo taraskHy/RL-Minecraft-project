@@ -93,12 +93,16 @@ def check_decisions(trace, start_all=True):
 
 
 def test_decisions_only_at_the_start_and_at_landings(three_slots, small_sets):
+    before = torch.get_rng_state()
     experts = G.Experts(three_slots, "cpu")
+    assert torch.equal(before, torch.get_rng_state())
     torch.manual_seed(3)
     gate = G.Gate(len(three_slots), (16,))
     courses = small_sets["basic"]["standard"][:3] + small_sets["extra"]["standard"][:3]
     trace = []
+    before = torch.get_rng_state()
     G.play(gate, experts, CoursePool(courses, "cpu", C.GRID, compact_ice=True), "cpu", trace=trace)
+    assert torch.equal(before, torch.get_rng_state())
     assert check_decisions(trace) > 0
     # the training rollouts too, over two of them (options carried from the first end in the second)
     pool = CoursePool(courses, "cpu", C.GRID, compact_ice=True)

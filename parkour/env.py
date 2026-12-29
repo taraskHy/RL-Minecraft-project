@@ -576,7 +576,9 @@ class ParkourEnv:
         self.device = pool.device
         self.n = config.num_envs
         self.sampler = sampler
-        torch.manual_seed(seed)
+        # Evaluation creates its own environments. Resets must never reseed
+        # or advance the training policy's action and minibatch draws.
+        self.rng = torch.Generator(device=self.device).manual_seed(seed)
         self.obs_fn = Observer(self.device, extended=config.extended_obs, water=config.water_obs)
         self.yaw_steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=self.device) * (math.pi / 180)
         self.no_action = torch.tensor([1, 1, 0, 0, 3], device=self.device)
@@ -624,10 +626,11 @@ class ParkourEnv:
 
     def _sample_courses(self, k: int) -> torch.Tensor:
         if self.sampler is None:
-            return torch.randint(0, self.pool.size, (k,), device=self.device)
-        lev = torch.multinomial(self.level_probs, k, replacement=True)
+            return torch.randint(0, self.pool.size, (k,), device=self.device, generator=self.rng)
+        lev = torch.multinomial(self.level_probs, k, replacement=True, generator=self.rng)
         cnt = self.level_count[lev]
-        j = torch.minimum((torch.rand(k, device=self.device) * cnt).to(torch.int64), (cnt - 1).clamp(min=0))
+        draw = torch.rand(k, device=self.device, generator=self.rng)
+        j = torch.minimum((draw * cnt).to(torch.int64), (cnt - 1).clamp(min=0))
         return self.level_table[lev, j]
 
     def _apply_reset(self, mask: torch.Tensor, courses: torch.Tensor) -> None:

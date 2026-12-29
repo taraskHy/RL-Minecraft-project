@@ -392,7 +392,8 @@ def load_gate(path, device) -> tuple[Gate, dict]:
     a = ck["arch"]
     if tuple(a["features"]) != FEATURE_NAMES or a["in_dim"] != GATE_OBS_DIM:
         raise ValueError(f"{path}: a gate with other inputs")
-    gate = Gate(a["n_slots"], a["hidden"], a["in_dim"]).to(device)
+    with torch.random.fork_rng(devices=[]):
+        gate = Gate(a["n_slots"], a["hidden"], a["in_dim"]).to(device)
     gate.load_state_dict(ck["gate"])
     gate.eval()
     return gate, ck

@@ -49,7 +49,6 @@ def main(argv=None) -> dict:
     ap.add_argument("--out", default="", help="optional JSON file for the full result")
     a = ap.parse_args(argv)
 
-    torch.manual_seed(0)  # evaluation is deterministic (argmax actions); fixed anyway for safety
     model = load_model(Path(a.checkpoint), a.device)
     levels = C.load_levels()  # the six standard difficulty levels (configs/jump_levels.json)
     sets = {

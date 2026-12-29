@@ -99,7 +99,8 @@ class RoutePolicy(nn.Module):
 def load_router(path, device) -> RoutePolicy:
     """Load a saved route policy in eval mode."""
     ck = torch.load(path, map_location=device, weights_only=False)
-    net = RoutePolicy(**ck["net"]).to(device)
+    with torch.random.fork_rng(devices=[]):
+        net = RoutePolicy(**ck["net"]).to(device)
     net.load_state_dict(ck["model"])
     net.eval()
     return net

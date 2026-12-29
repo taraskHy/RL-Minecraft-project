@@ -330,8 +330,8 @@ class JumpReadout:
     def __init__(self, model, t: float):
         self.model, self.t, self.obs_dim = model, t, model.obs_dim
 
-    def act(self, obs: torch.Tensor, deterministic: bool = False):
-        a, logp, v = self.model.act(obs, deterministic)
+    def act(self, obs: torch.Tensor, deterministic: bool = False, *, generator: torch.Generator | None = None):
+        a, logp, v = self.model.act(obs, deterministic, generator=generator)
         if deterministic:
             jump = self.model.logits(self.model.norm(obs))[2]
             a = a.clone()
@@ -381,7 +381,8 @@ class SegmentEnv(ParkourEnv):
     def _apply_reset(self, mask: torch.Tensor, courses: torch.Tensor) -> None:
         super()._apply_reset(mask, courses)
         c = self.course
-        v = torch.multinomial(self.slot["valid"][c].to(torch.float32), 1).squeeze(1)  # one of the course's starts
+        starts = self.slot["valid"][c].to(torch.float32)
+        v = torch.multinomial(starts, 1, generator=self.rng).squeeze(1)
         start = physics.PlayerState(*(self.slot[key][c, v] for key in STATE_FIELDS))
         self.state.assign(mask, start)
         self.cp = torch.where(mask, self.slot["cp"][c, v], self.cp)

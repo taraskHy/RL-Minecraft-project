@@ -63,6 +63,20 @@ def compare(courses, cfg=P.PlannerConfig(), every=1):
 
 
 class RoutePerception(unittest.TestCase):
+    def test_router_evaluation_preserves_rng(self):
+        from parkour.live import load_model
+        from parkour.paths import ROOT
+        from parkour.route_env import evaluate_routed
+        from parkour.route_policy import load_router
+        from parkour.route_train import router_choosers
+        from parkour.train import held_out_courses
+        pool = CoursePool(held_out_courses(C.load_levels(), 1, 2), "cpu", C.GRID)
+        before = torch.get_rng_state()
+        jumper = load_model(ROOT / "results/final_policy.pt", "cpu")
+        router = load_router(ROOT / "results/routing/router_policy.pt", "cpu")
+        evaluate_routed(jumper, pool, RouteTables(pool), *router_choosers(router, True), max_ticks=3)
+        self.assertTrue(torch.equal(before, torch.get_rng_state()))
+
     def test_gpu_scene_equals_perceive_on_validation_courses(self):
         from parkour.train import OBSTACLE_VALIDATION_FAMILY, VALIDATION_FAMILY, held_out_courses
         levels = C.load_levels()

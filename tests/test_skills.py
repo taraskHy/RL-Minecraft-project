@@ -102,6 +102,7 @@ def test_kl_is_zero_against_itself_and_distillation_lowers_it():
 def test_teachers_follow_the_course_level_also_after_a_pool_refresh():
     factory = T.CourseFactory(T.TrainConfig(seed=0, skills=",".join(GROUPS)), C.load_levels(), set())
     pool = CoursePool(factory.make(15), "cpu", C.GRID, ice=True, shapes=True, slime=True)
+    before = torch.get_rng_state()
     env = ParkourEnv(pool, EnvConfig(num_envs=40), sampler=LevelSampler(15, fixed=[1.0] * 15), seed=0)
     table = T.teacher_table({"basic": "a.pt", "advanced": "b.pt"}, GROUPS, ["a.pt", "b.pt"])
     assert table.tolist() == [0] * 6 + [1] * 3 + [-1] * 6  # extra has no teacher here
@@ -113,6 +114,7 @@ def test_teachers_follow_the_course_level_also_after_a_pool_refresh():
     env.rebuild_level_table()
     env.set_level_probs(env.sampler.probs())
     env.reset_rows(env.course == 0)
+    assert torch.equal(before, torch.get_rng_state())
     on_new = torch.zeros(40, dtype=torch.bool)
     on_new[:3] = True
     env._apply_reset(on_new, torch.zeros(40, dtype=torch.int64))
