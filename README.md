@@ -5,7 +5,7 @@ A PPO policy trained on procedurally generated courses finished **98.4%** of
 standard test courses in the simulator. In Minecraft it finished **59 of 60**,
 matching the simulator on every course in that sample.
 
-[Report](docs/report_draft.md) · [PDF](results/report_draft.pdf) ·
+[Report](docs/report_draft.md) · [PDF](docs/report_draft.pdf) ·
 [Design](docs/design.md) · [Results](results/README.md) ·
 [Data and weights](results/DATA.md) · [Key findings](TEAM_STATUS.md)
 

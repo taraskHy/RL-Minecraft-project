@@ -141,7 +141,8 @@ separate checkout, keep new experiment records in a separate results folder.
 Update [the data index](results/DATA.md) when adding files.
 
 `python scripts/report_docx.py --pdf` exports [the report](docs/report_draft.md)
-to Word and PDF using Pandoc, python-docx, LibreOffice and pdftotext.
+to Word and PDF in `results/` and copies the [PDF](docs/report_draft.pdf)
+beside the source. It uses Pandoc, python-docx, LibreOffice and pdftotext.
 The body should be 8–20 pages excluding references.
 
 ## 8. Archived runs and games
@@ -152,17 +153,17 @@ between the markers.
 
 <!-- BEGIN AUTO-SNAPSHOT: written by `python -m parkour.handoff`; edits inside are overwritten -->
 
-Generated on top of commit `8185f1f` (2026-12-29 21:41, branch `cleanup/project-docs`): Restore the report’s tool disclosure and replace em dashes with explicit labels
+Generated on top of commit `6f31d2e` (2026-12-29 21:44, branch `cleanup/project-docs`): Explain why PPO fits parkour timing and parallel simulation
 
 | Document | Last change | Commits since |
 | --- | --- | --- |
 | `HANDOFF.md` | updated together with this snapshot | 0 |
-| `TEAM_STATUS.md` | `8185f1f` 2026-12-29 21:41 | 0 |
+| `TEAM_STATUS.md` | `8185f1f` 2026-12-29 21:41 | 1 |
 | `README.md` | updated together with this snapshot | 0 |
-| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 4 |
-| `docs/report_draft.md` | updated together with this snapshot | 0 |
-| `results/README.md` | `501d12c` 2026-12-29 21:25 | 5 |
-| `results/DATA.md` | `501d12c` 2026-12-29 21:25 | 5 |
+| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 5 |
+| `docs/report_draft.md` | `6f31d2e` 2026-12-29 21:44 | 0 |
+| `results/README.md` | `501d12c` 2026-12-29 21:25 | 6 |
+| `results/DATA.md` | `501d12c` 2026-12-29 21:25 | 6 |
 
 <!-- snapshot data: compared by `python -m parkour.handoff --check` -->
 
