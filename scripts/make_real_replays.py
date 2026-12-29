@@ -2,7 +2,7 @@
 
     .venv/Scripts/python.exe scripts/make_real_replays.py [OUT.html]     (default results/real_replays.html)
 
-Published as the artifact "Real-Minecraft Replays" (2 Nov 2026). The page is scripts/real_replays_template.html with
+The page uses scripts/real_replays_template.html with
 the data in place of __REPLAY_DATA__; it loads three.js 0.128.0 from jsDelivr.
 
 Every course of each listed run is included, failures too. Per tick: position, yaw (from the recorded actions, as

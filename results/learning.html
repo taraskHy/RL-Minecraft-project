@@ -1,5 +1,6 @@
+<meta charset="utf-8">
 <title>How the Parkour Bot Learned</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -421,7 +422,7 @@ flowchart LR
 
 <section id="router">
   <h2><span class="num">11</span>The router: learning the route</h2>
-  <p>Everything above gets the course list: it is told which platform comes next. The router removes that. It is a second, higher-level policy that looks at the platforms in view and picks the next one; the final policy then jumps there. This is <b>hierarchical reinforcement learning</b>, built on the teammate's PC.</p>
+  <p>With <b>hierarchical reinforcement learning</b>, the bot needs only the goal and nearby blocks. A learned router chooses the next visible platform. The final policy controls the jump.</p>
   <ul>
     <li><b>Decisions</b> only at the start and after each landing on a new platform: a semi-MDP, where one action lasts many ticks.</li>
     <li><b>Observation:</b> one token per platform in view (position, size, gap, height change, flags), plus global numbers.</li>
@@ -442,7 +443,7 @@ flowchart LR
 <section id="real">
   <h2><span class="num">13</span>From simulator to real Minecraft</h2>
   <p>The trained actor is exported as JSON and run in JavaScript inside the bot's physics tick. After each tick the bot builds the same 255 numbers from what the game shows it (checked against the Python version to float32 rounding), takes the most likely action and sets its controls. The bot only builds the course and teleports to the start with server commands; during a run it uses movement controls only.</p>
-  <p>Because the simulator is exact, two checks follow every real run: the <b>replay check</b> re-simulates the recorded actions and compares positions tick by tick (largest difference 2.1e-14 blocks on the main runs), and the <b>policy check</b> plays the same course in the simulator and compares outcomes. In the 448 recordings on the replay page, every outcome matched the simulator's, with 0 server corrections; across all of the project's real-game runs a few server corrections did happen, at a wall's corner, where the game's collision order can differ from the simulator's. The <a href="https://claude.ai/artifact/Ernsmju6arpz3f7cWAE1Mp">real-Minecraft replays</a> show 448 of them in 3D.</p>
+  <p>The <b>replay check</b> compares recorded and simulated positions tick by tick. The largest gap on the main runs was 2.1e-14 blocks. The <b>policy check</b> reruns each course in simulation. All 448 <a href="real_replays.html">Minecraft recordings</a> shown here matched the simulated outcome, with zero server corrections. Other runs saw corrections at wall corners where the collision order differs.</p>
 </section>
 
 <section id="glossary">

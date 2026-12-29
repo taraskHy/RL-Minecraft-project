@@ -1,13 +1,10 @@
-"""Showcase courses with exactly one neo, for the replay page.
+"""Generate 16 showcase courses with one neo each.
 
     python scripts/make_neo_showcase_courses.py OUT.json
 
-The user saw on 29 October 2026 that the page's "neo jumps" replays show no neo done: those nine courses come from
-the advanced levels, where neos are only some of the jumps (three of the nine have one), and the one network fell at
-every one of the three. These courses each hold exactly one neo, from parkour.neo_assist.single_neo_courses (the
-generator of the single-neo sets of families 40 and 41) with its own seed family 45, never used before: the first 32
-courses hold each of the 32 single-neo types once, and the set keeps the even-numbered ones (types 0, 2, ..., 30;
-levels 6 and 7), fixed before any outcome was seen. Standard library and the repository's code only.
+Family 45 uses the same generator as families 40 and 41. Its first 32
+courses cover all single-neo types once. Even indices (0–30) were selected
+before evaluation to cover levels 6 and 7.
 """
 import argparse
 import json

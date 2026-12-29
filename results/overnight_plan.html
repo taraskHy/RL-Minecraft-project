@@ -1,8 +1,11 @@
-<title>Overnight Decision Tree</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parkour experiments, 28 October 2026</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=IBM+Plex+Sans:wght@400;600&display=swap">
 <style>
-/* Layout: one column; the flowchart in a scrollable card, the rules below it. */
 :root {
   --bg: #eef1f4; --panel: #ffffff; --fg: #1a2027; --muted: #56616c; --line: #d3d9df; --accent: #2e7a4c;
   --font-display: "Silkscreen", "Courier New", monospace;
@@ -27,90 +30,67 @@ li { margin: 4px 0; }
 .time b { display: block; }
 .time span { color: var(--muted); font-size: 13px; }
 .done { color: var(--accent); font-weight: 600; }
+a { color: var(--accent); }
 </style>
-
-<div class="wrap">
+</head>
+<body>
+<main class="wrap">
   <header>
-    <h1>Overnight decision tree</h1>
-    <p class="sub">What happens to the parkour bot while you sleep (28 October 2026). Each branch is chosen by what the runs show; every outcome lands in TEAM_STATUS.md and on GitHub.</p>
+    <h1>Parkour decision tree</h1>
+    <p class="sub">Experiment plan for 28 October 2026. See the <a href="README.md">results</a> for later runs.</p>
   </header>
 
   <section class="card">
-    <h2>What happened so far (02:40)</h2>
+    <h2>Early simulator results</h2>
     <ul>
-      <li><span class="done">Double neos:</span> none of 64 layouts can be landed (branch B2). Single neos are possible but very tight.</li>
-      <li><span class="done">Neo training:</span> flat at about 70% on level 6 and 30% on level 7. The bot refuses tight neos rather than risk a fall. A stall-penalty fine-tune (branch A3) is ending; so far it is flat too, so branch A4 is likely.</li>
-      <li><span class="done">Visuals:</span> Minecraft-style viewer, ghost-race videos, real-Minecraft first-person videos, results page.</li>
-      <li><span class="done">New, from your side chat:</span> a greedy route planner lets the existing policy play without the course list. On 1,200 unseen test courses it completes about 90% (given route: 97%). Now testing it offline and in real Minecraft. Then a learned model that finds its own route.</li>
+      <li><span class="done">Wall jumps.</span> Search landed 16 of 18 single neos. It found no double or triple neo in <a href="../configs/jump_cem.json">36 standing starts</a> or <a href="../configs/jump_cem_momentum.json">28 run-ups</a>. Other approaches may work.</li>
+      <li><span class="done">Neo training.</span> The <a href="neo/jump_eval_advanced-ft3.json">advanced-ft3 policy</a> failed all 13 single-neo types the scripted strategies could land. On 11 types it stalled at every starting angle.</li>
+      <li><span class="done">Routing.</span> Compare the greedy planner with a policy using a wide scan and landing memory. The learned policy receives no route at inference.</li>
     </ul>
   </section>
 
   <section class="card">
-    <h2>Expected timeline</h2>
+    <h2>Evaluation sequence</h2>
     <div class="times">
-      <div class="time"><b>~02:50</b><span>Neo stall-penalty run ends</span></div>
-      <div class="time"><b>~03:30</b><span>Route planner tested offline and in real Minecraft</span></div>
-      <div class="time"><b>~05:30</b><span>Learned no-route model trained (about 1.6 billion ticks)</span></div>
-      <div class="time"><b>Morning</b><span>Hyperparameter study continues one run at a time</span></div>
-      <div class="time"><b>All night</b><span>Visuals: Minecraft-style viewer, ghost race, colourful showcase course</span></div>
+      <div class="time"><b>Validation</b><span>Target 85% on level 6 and 50% on level 7. Cap the retry learning rate at 3e-4.</span></div>
+      <div class="time"><b>Simulator test</b><span>Report 1,200 standard courses and 1,200 obstacle courses separately.</span></div>
+      <div class="time"><b>Bot checks</b><span>Compare outcomes offline on prismarine-physics and on a Minecraft server.</span></div>
     </div>
   </section>
 
   <section class="card chart">
+    <h2>Training and routing decisions</h2>
 <pre class="mermaid">
 flowchart TD
-    S[01:15 runs in progress] --> A[Neo training ends ~02:30]
-    S --> B[Double-neo search ends ~01:30]
-    S --> V[Visuals, all night]
-    A --> A0{Level 6 at least 85% and level 7 at least 50%?}
-    A0 -- yes --> A1[Test on unseen neo courses: simulator, offline bot, real Minecraft]
-    A0 -- no, still improving --> A2[1500 more iterations, learning-rate cap 3e-4]
-    A0 -- no, collapsed or flat --> A3[Restart from best checkpoint, cap 3e-4, more exploration]
-    A2 --> A0b{Better now?}
-    A3 --> A0b
-    A0b -- yes --> A1
-    A0b -- no --> A4[Keep the best neo policy, report the level reached]
-    A1 --> A5{Normal and obstacle courses within 2 points of the final policy?}
-    A5 -- yes --> A6[Promote it: one final policy]
-    A5 -- no --> A7[Keep two policies: final and neo]
-    B --> B0{Any double neo landed?}
-    B0 -- yes --> B1[Add to levels 7-8, fine-tune, test]
-    B0 -- no --> B2[Report double and triple neos as impossible, long single neos stay]
-    A6 --> C[Hyperparameter study, 3 runs at a time]
-    A7 --> C
-    A4 --> C
-    C --> C0{A setting beats the defaults by more than 3 points?}
-    C0 -- yes, time left --> C1[Train a final run with it, keep only if the test confirms]
-    C0 -- no --> C2[Report the table, defaults stay]
-    V --> V1[Minecraft-style 3D viewer]
-    V --> V2[Ghost race of all training stages]
-    V --> V3[Colourful real-Minecraft showcase course]
-    V --> V4[Presentation dashboard]
-    C1 --> M[Morning: results, status, report draft, all pushed]
-    C2 --> M
-    B1 --> M
-    B2 --> M
-    V4 --> M
-    S --> P[New: greedy route planner, existing policy, no course list]
-    P --> P1[Tune on validation courses, test on 1,200 + 1,200 courses]
-    P1 --> P2[Same plans in Python and the bot: parity test]
-    P2 --> P3[Offline bot and real Minecraft, standard and obstacle courses, replays]
-    P3 --> N[New: learned no-route model, wide scan + landing memory, route reward only in training]
-    N --> N0{Beats the planner on validation?}
-    N0 -- yes --> N1[It is the new-map model: offline, real Minecraft, replays, video]
-    N0 -- no --> N2[Planner is the new-map model; the learned one is the research comparison]
-    N1 --> M
-    N2 --> M
+    Start[Experiments] --> A
+    Start --> P
+    A{Both targets met?}
+    A -- Still below targets but improving --> B[Train 1500 more iterations]
+    A -- Below targets and flat or declining --> C[Restart from best.pt with entropy 0.01]
+    B --> D{Targets met after retry?}
+    C --> D
+    D -- No --> E[Record the best neo checkpoint]
+    D -- Yes --> F[Compare standard and obstacle success]
+    A -- Yes --> F
+    F --> G{Within two points of the final policy?}
+    G -- Yes --> H[Evaluate a shared policy]
+    G -- No --> I[Keep separate policies]
+    P[Tune the greedy planner on validation] --> Q[Check Python and JavaScript routes]
+    Q --> R[Compare with a learned policy using a wide scan and landing memory]
+    R --> S{Does the learned policy win on validation?}
+    S -- Yes --> T[Select the learned policy]
+    S -- No --> U[Keep the greedy planner]
 </pre>
   </section>
 
   <section class="card">
-    <h2>Rules for the night</h2>
+    <h2>Training and replays</h2>
     <ul>
-      <li>At most two training processes on the GPU at once (measured tonight: a third spills out of GPU memory and slows everything about 8 times).</li>
-      <li>Every number says where it was measured: simulator, offline bot (Mineflayer's physics without a server) or real Minecraft.</li>
-      <li>Visuals never change the physics or the policy. Colourful blocks in Minecraft are full cubes with normal friction only (concrete, quartz, gold, emerald), so the bot moves exactly as on stone.</li>
-      <li>The current final policy stays available whatever happens.</li>
+      <li>Limit training to two concurrent GPU jobs. A third exceeded GPU memory.</li>
+      <li>Prioritise settings that improve validation success by more than three percentage points. Keep the original checkpoint for comparison.</li>
+      <li>Use full cubes with normal friction for the <a href="showcase.html">showcase</a>. Review <a href="replay_viewer.html">recorded runs</a> or compare checkpoints in a <a href="theatre.html">ghost race</a>.</li>
     </ul>
   </section>
-</div>
+</main>
+</body>
+</html>

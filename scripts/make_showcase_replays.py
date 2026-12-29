@@ -1,19 +1,13 @@
-"""Build the showcase replay page: the 45 recorded offline episodes of 29 October in 3D.
+"""Build a 3D viewer for 45 offline prismarine-physics recordings.
 
     python scripts/make_showcase_replays.py OUT.html [--ref REF | --dir DIR]
 
-The data are the post-training showcase recordings of the two
-validation-selected policies (g995-adv checkpoint 99, g995-ice checkpoint
-449), exported on branch codex/advanced-ice-replay-export-20261029 under
-exports/advanced-ice-replays/ (README.md there has the schema). By default
-they are read from that branch with git (``git fetch origin
-codex/advanced-ice-replay-export-20261029`` first); ``--dir`` reads a copy of
-the folder instead. The files are checked against the export's manifest and
-embedded in the page (scripts/showcase_replays_template.html), so it plays
-without the PC, a GPU, Python or a Minecraft server; three.js comes from the
-same CDN as the other pages. Offline prismarine-physics recordings, not
-training rollouts or benchmark results: the page says so, and its statistics
-are counts over these 45 episodes only. Standard library only.
+The default revision pins the export behind results/showcase_replays.html.
+A single-branch checkout may lack it. Use --ref for another local revision
+or --dir for a copy of exports/advanced-ice-replays/. The manifest verifies
+the recordings of g995-adv (iteration 99) and g995-ice (449). These are
+post-training demos. The page embeds the replay data and loads three.js
+from a CDN.
 """
 import argparse
 import hashlib
@@ -23,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "scripts" / "showcase_replays_template.html"
-BRANCH = "codex/advanced-ice-replay-export-20261029"
+EXPORT_COMMIT = "6994797fa6d6f71e41172867e388ff00af940d96"
 FOLDER = "exports/advanced-ice-replays/"
 SHARED = ["schema", "tick_hz", "measurement", "purpose", "selection", "coordinates", "frame_columns", "timing",
           "action_columns", "yaw_steps_degrees"]  # must be the same in both files
@@ -36,7 +30,7 @@ def git(*args) -> bytes:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", type=Path)
-    ap.add_argument("--ref", default=f"origin/{BRANCH}", help="git ref holding the export folder")
+    ap.add_argument("--ref", default=EXPORT_COMMIT, help="git ref holding the export folder")
     ap.add_argument("--dir", type=Path, help="a copy of exports/advanced-ice-replays/ instead of --ref")
     a = ap.parse_args()
     if a.dir:
@@ -48,7 +42,7 @@ def main():
             commit = git("log", "-1", "--format=%H", a.ref, "--", FOLDER + "advanced.json", FOLDER + "ice.json").decode().strip()
         except subprocess.CalledProcessError as e:
             raise SystemExit(f"cannot read {FOLDER} from {a.ref} ({e.stderr.decode().strip()}); "
-                             f"run: git fetch origin {BRANCH}") from None
+                             "use --ref with a local revision or --dir with the export files") from None
     raw = {name: read(name) for name in ("advanced.json", "ice.json", "manifest.json", "verification.json")}
     manifest = json.loads(raw["manifest.json"])
     files = {}
@@ -60,7 +54,7 @@ def main():
     for k in SHARED:
         assert adv[k] == ice[k], f"advanced.json and ice.json differ in {k}"
     payload = {k: v for k, v in adv.items() if k not in ("runs", "episodes")}
-    payload.update({"data_branch": BRANCH, "data_folder": FOLDER, "data_commit": commit, "files": files,
+    payload.update({"data_folder": FOLDER, "data_commit": commit, "files": files,
                     "verification": json.loads(raw["verification.json"]),
                     "runs": adv["runs"] + ice["runs"], "episodes": adv["episodes"] + ice["episodes"]})
     eps = payload["episodes"]

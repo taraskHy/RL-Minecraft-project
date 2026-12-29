@@ -1,6 +1,6 @@
 <meta charset="utf-8">
 <title>Parkour Showcase Replays</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -604,7 +604,7 @@ function renderStats () {
 function renderNotes () {
   const v = DATA.verification && DATA.verification.cpu_physics_replay_checks
   const files = Object.entries(DATA.files || {}).map(([f, h]) => `<code>${f}</code> sha256 <code>${h.slice(0, 12)}…</code>`).join(', ')
-  $('notes').innerHTML = `Source: repository <code>taraskHy/RL-Minecraft-project</code>, branch <code>${DATA.data_branch}</code>, folder <code>${DATA.data_folder}</code>, data commit <code>${DATA.data_commit.slice(0, 10)}</code> (${files}; recorder on commit <code>${DATA.source_commit.slice(0, 10)}</code>, ${DATA.created_at.slice(0, 10)}). ` +
+  $('notes').innerHTML = `Source: repository <code>taraskHy/RL-Minecraft-project</code>, folder <code>${DATA.data_folder}</code>, data commit <code>${DATA.data_commit.slice(0, 10)}</code> (${files}; recorder on commit <code>${DATA.source_commit.slice(0, 10)}</code>, ${DATA.created_at.slice(0, 10)}). ` +
     `Measured in: ${DATA.measurement}. ${DATA.purpose}. ${DATA.selection}. ` +
     (v ? `The exporter replayed ${v.length} of these episodes through the project's CPU physics port (${v.reduce((s, x) => s + x.ticks, 0)} ticks) and matched every position exactly. ` : '') +
     'Every frame is drawn from the recorded feet position, facing and state (Y up, one unit per block, 20 ticks per second); the bot is the 0.6 × 1.8 hitbox. Between ticks the view interpolates the position and turns the shortest way; the readouts show the recorded values of the current tick. Nothing is simulated in this page, and every outcome is as recorded, failures included.'

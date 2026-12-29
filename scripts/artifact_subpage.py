@@ -1,13 +1,8 @@
-"""Turn a page written for an artifact's main slot into a supporting page of the same artifact.
+"""Wrap an HTML fragment as a standalone page with the shared base styles.
 
     python scripts/artifact_subpage.py IN.html OUT.html [--back-label TEXT]
 
-An artifact's main page is published without <!doctype>, <html>, <head> or <body>: the host wraps it in a
-skeleton (charset, viewport with viewport-fit=cover, a small reset). A supporting HTML file of the same artifact
-is served as it is, so it needs its own skeleton. This script adds that skeleton with the same reset and moves the
-page's own <title>, <meta>, <link> and first <style> into <head>. With --back-label it also puts a link to the
-artifact's main page ("./") above the content; leave it out when the main page embeds this one in an <iframe>.
-Standard library only.
+The optional back link points to the parent page. Omit it for iframe content.
 """
 import argparse
 import html
@@ -20,7 +15,7 @@ SKELETON_HEAD = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
-/* The artifact host's reset for main pages, repeated for this supporting page. */
+/* Shared base styles for embedded and standalone pages. */
 :root { color-scheme: light; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 body { margin: 0; font: 14px system-ui, -apple-system, "Segoe UI", sans-serif; }
 img { max-width: 100%; }
@@ -44,7 +39,7 @@ def main():
     m = re.search(r"<style[\s>].*?</style>", page, re.S | re.I)
     if not m:
         raise SystemExit(f"{a.inp} has no <style>")
-    head = re.sub(r'<meta\s+charset=["\']?[\w-]+["\']?\s*/?>\s*', "", page[:m.end()], flags=re.I)
+    head = re.sub(r'''<meta\s+(?:charset=|name=["']viewport["'])[^>]*>\s*''', "", page[:m.end()], flags=re.I)
     body = page[m.end():]
     back = (f'<nav class="subpage-back"><a href="./">&larr; {html.escape(a.back_label)}</a></nav>\n'
             if a.back_label else "")

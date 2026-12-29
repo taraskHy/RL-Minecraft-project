@@ -1,4 +1,4 @@
-"""Build the technical page on how the agent learned ("How the Parkour Bot Learned", an artifact of 2 Nov 2026).
+"""Build the learning curves and reward traces in results/learning.html.
 
     .venv/Scripts/python.exe scripts/make_learning_page.py [OUT.html]     (default results/learning.html)
 

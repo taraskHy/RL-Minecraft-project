@@ -1,17 +1,11 @@
-"""Showcase courses for the shaped blocks that no training level uses: stairs, top slab, top trapdoor, iron bars.
+"""Generate two showcase courses per shape absent from the original training levels.
 
     python scripts/make_untrained_shape_courses.py OUT.json
 
-The user asked on 29 October 2026 for replays of stairs too. configs/block_shapes.json (the physics) has four
-shapes that no level of any table uses, so no policy has ever jumped onto them. Each gets two courses, fixed
-before any outcome was seen: courses.generate on the extra group's table, on a copy whose shaped-blocks level
-keeps only the specs of a trained type with nearly the same top, the block swapped for the untrained one:
-stairs, top slab and top trapdoor (top 1.0) from the dirt-path specs (top 0.9375); iron bars (a thin post, top
-1.0) from the end-rod specs (a thicker post, top 1.0). Stream numpy default_rng([2026, 44, k]) with k = 10..13,
-continuing scripts/make_skill_replays.py's ten trained types (k = 0..9) in seed family 44; seeds 0 and 1;
-10 jumps, no obstacles, level label 12. Every stairs platform then faces the direction of travel (from the
-previous platform's centre to its own, the larger of the two axes), so it rises the way the bot moves: it
-lands on the lower step or the upper one. Standard library and the repository's code only.
+Family 44 streams 10–13 extend the trained shapes in make_skill_replays.py.
+Stairs, top slabs and top trapdoors reuse dirt-path jumps. Iron bars reuse
+end-rod jumps. Stairs rise in the direction of travel. Each level-12 course
+requests ten jumps without extra obstacles.
 """
 import argparse
 import json
