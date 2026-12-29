@@ -1,4 +1,4 @@
-# Project results and demo guide
+# Project results
 
 The [report](docs/report_draft.md) covers the experiments through 2 November 2026.
 The [result tables](results/README.md) and [data index](results/DATA.md) link
@@ -43,21 +43,6 @@ vary by about four points. The current `neo_skill.pt` also trains on two
 neos. With the learned router switching skills, it completed 240/320 two-neo
 courses in simulation and 50/64 in Minecraft. See [routing around walls](results/neo_routing/README.md)
 for separate results with search.
-
-## 15-minute presentation
-
-| Time | Topic | Visual or demonstration |
-| --- | --- | --- |
-| 0–2 min | Show an unseen course and define success. | [Final policy in Minecraft](results/videos/real_minecraft_showcase_final.mp4) |
-| 2–5 min | Describe the partial observation, five action heads, reward and 20 Hz physics. | [Policy inputs and reward traces](results/learning.html) |
-| 5–8 min | Explain PPO, the curriculum and the discount sweep. Compare training with and without the fall penalty. | [Learning curve](results/figures/main_learning_curve.png) and [ablations](results/figures/ablation_curves.png) |
-| 8–11 min | Compare simulator, offline and server results. Remove the course list and compare routers. | [Router in Minecraft](results/videos/real_minecraft_showcase_router.mp4) |
-| 11–13 min | Show a wall jump. Contrast demonstrations, planning and specialist training. | [Router with neo planner](results/videos/real_minecraft_one_neo_level7_router.mp4) |
-| 13–15 min | Discuss transfer limits and summarize what the policy learned. | [Recorded runs](results/real_replays.html) |
-
-The [ghost race](results/videos/ghost_race_00_tour.mp4) shows ten checkpoints
-from a separate 400-update demo run. For a live demo, follow the
-[Windows instructions](README.md#run-the-bot-on-windows).
 
 ## Limitations
 

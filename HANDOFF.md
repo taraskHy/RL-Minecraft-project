@@ -1,7 +1,7 @@
 # Maintenance and experiment notes
 
 See the [setup instructions](README.md), [method](docs/design.md),
-[demo guide](TEAM_STATUS.md) and [data index](results/DATA.md).
+[key findings](TEAM_STATUS.md) and [data index](results/DATA.md).
 
 ## 1. Repository workflow
 
@@ -152,17 +152,17 @@ between the markers.
 
 <!-- BEGIN AUTO-SNAPSHOT: written by `python -m parkour.handoff`; edits inside are overwritten -->
 
-Generated on top of commit `0506e8a` (2026-12-29 21:26, branch `cleanup/project-docs`): Streamline setup, experiment notes and module documentation
+Generated on top of commit `0b9c18b` (2026-12-29 21:29, branch `cleanup/project-docs`): Trim scheduling notes from two routing validation tags
 
 | Document | Last change | Commits since |
 | --- | --- | --- |
 | `HANDOFF.md` | updated together with this snapshot | 0 |
-| `TEAM_STATUS.md` | `0506e8a` 2026-12-29 21:26 | 0 |
-| `README.md` | `0506e8a` 2026-12-29 21:26 | 0 |
-| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 0 |
-| `docs/report_draft.md` | `8e857ab` 2026-12-29 21:25 | 3 |
-| `results/README.md` | `501d12c` 2026-12-29 21:25 | 1 |
-| `results/DATA.md` | `501d12c` 2026-12-29 21:25 | 1 |
+| `TEAM_STATUS.md` | updated together with this snapshot | 0 |
+| `README.md` | updated together with this snapshot | 0 |
+| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 1 |
+| `docs/report_draft.md` | `8e857ab` 2026-12-29 21:25 | 4 |
+| `results/README.md` | `501d12c` 2026-12-29 21:25 | 2 |
+| `results/DATA.md` | `501d12c` 2026-12-29 21:25 | 2 |
 
 <!-- snapshot data: compared by `python -m parkour.handoff --check` -->
 

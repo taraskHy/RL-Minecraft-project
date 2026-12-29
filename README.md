@@ -7,7 +7,7 @@ matching the simulator on every course in that sample.
 
 [Report](docs/report_draft.md) · [PDF](results/report_draft.pdf) ·
 [Design](docs/design.md) · [Results](results/README.md) ·
-[Data and weights](results/DATA.md) · [Demo guide](TEAM_STATUS.md)
+[Data and weights](results/DATA.md) · [Key findings](TEAM_STATUS.md)
 
 ## How it works
 
