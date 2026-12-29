@@ -21,6 +21,13 @@ def test_report_stops_without_the_training_runs(monkeypatch, tmp_path):
     R.archive(tmp_path / "copy")  # and archiving tolerates a missing runs/
 
 
+def test_single_neo_report_separates_primary_and_pooled_results():
+    root = R.ROOT / "results"
+    section = "\n".join(R.neo_skill(root))
+    assert section.index("265/320 (82.8%)") < section.index("1,104/1,280 (86.25%)")
+    assert section in (root / "README.md").read_text(encoding="utf-8")
+
+
 def test_bot_archives_use_one_layout(monkeypatch, tmp_path):
     assert archive_neo_routing_games.OUT == R.ROOT / "results" / "games"
     runs = tmp_path / "runs"

@@ -69,15 +69,21 @@ def reference_doc(path: Path) -> None:
     doc.save(str(path))
 
 
-def single_space_tables(path: Path) -> None:
-    """Table cells single-spaced (the 1.5 spacing is for the running text)."""
+def format_report(path: Path) -> None:
+    """Keep short tables, section openings and figure captions together."""
     from docx import Document
     doc = Document(str(path))
+    for par in doc.paragraphs:
+        if par.style.name == "First Paragraph":
+            par.paragraph_format.keep_together = True
+        if par._p.xpath(".//w:drawing"):
+            par.paragraph_format.keep_with_next = True
     for table in doc.tables:
-        for row in table.rows:
+        for i, row in enumerate(table.rows):
             for cell in row.cells:
                 for par in cell.paragraphs:
                     par.paragraph_format.line_spacing = 1.0
+                    par.paragraph_format.keep_with_next = i < len(table.rows) - 1
     doc.save(str(path))
 
 
@@ -107,7 +113,7 @@ def main(argv=None):
         # No implicit figures: the alt text stays alt text; the report writes its own captions.
         subprocess.run(["pandoc", str(SOURCE), "-f", "markdown-implicit_figures", "-o", str(OUT),
                         "--reference-doc", str(ref), "--resource-path", str(SOURCE.parent)], check=True)
-    single_space_tables(OUT)
+    format_report(OUT)
     print(f"wrote {OUT.relative_to(ROOT)}")
     if a.pdf:
         office = shutil.which("soffice") or shutil.which("libreoffice")

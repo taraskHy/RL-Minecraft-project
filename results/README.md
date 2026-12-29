@@ -27,7 +27,7 @@ seed 0 is the first 1000 iterations of the main run (identical settings).
 | nolanding | no landing bonus | 3 | 91.8 (90.0-94.2) | 95.0 | 59.5 (47.0-74.5) | 89.0 | 0.05 |
 | nofall | no fall penalty | 3 | 90.9 (90.5-91.2) | 94.5 | 55.2 (54.0-57.0) | 88.9 | 0.05 |
 | uniform | no curriculum (levels uniform) | 3 | 94.0 (93.0-95.0) | 97.0 | 72.0 (67.0-76.0) | 88.2 | 0.08 |
-| noroute | platform positions hidden: block scan + goal only | 3 | 82.4 (80.6-83.6) | 86.8 | 43.0 (39.0-47.5) | 73.8 | 0.38 |
+| noroute | platform slots hidden, route progress visible | 3 | 82.4 (80.6-83.6) | 86.8 | 43.0 (39.0-47.5) | 73.8 | 0.38 |
 
 ## Every jump type
 
@@ -232,10 +232,12 @@ validation courses (family 40).
 
 Other candidates on family 40: `runs/neo-skill-a2/checkpoints/updates_01000.pt` with the jump readout 0.4: 275; `runs/neo-skill-a2/checkpoints/updates_01000.pt` with the jump readout 0.3: 275; `runs/neo-skill-a2/checkpoints/updates_01000.pt` with the jump readout 0.2: 276; `runs/neo-skill-avg/a2_700-1000.pt`: 283; `runs/neo-skill-avg/a5_100-600.pt`: 282.
 
-Tests (strict, plain in brackets), each version played once on its own test set and the others
-labelled additional (the tag says which); the planner's setting on the same courses beside it. Each version
-was the most strict on family 40 when it was chosen: a2 of 37 snapshots, d2 (two DAgger rounds) of 62
-candidates, d4 (a third, corrected round) of all 102:
+Each version led on strict validation completions when selected. We chose a2 from 37
+snapshots, d2 from 62 candidates and d4 from 82. The table above also includes later
+two-neo candidates. The test table gives strict completions with ordinary finishes in parentheses.
+
+On [family 51](neo/skill_test.jsonl), its fresh test, d4 completed **265/320 (82.8%)**.
+Pooling it with families 41, 49 and 50, used for earlier versions, gives **1,104/1,280 (86.25%)**.
 
 | Skill | Test set | Played as | Neo skill | Final policy + neo planner |
 | --- | --- | --- | --- | --- |
@@ -415,11 +417,11 @@ The bots on the first 64 water test courses, from the bots' start:
 
 ## Final policy: discount 0.995
 
-The hyperparameter study's only setting that beat the defaults by more than 3 points on validation
-(discount 0.995, all three seeds) was trained with the main run's recipe (`main-g995`, 3,000
-iterations) and the same obstacle fine-tune (`obstacles-g995`, 1,000 iterations). Chosen on validation
-against the first final policy (`obstacles-ft`); since then `results/final_policy.pt` (the first one is
-`results/final_policy_v1.pt`).
+Discount 0.995 averaged 95.4% on validation across three seeds. The [0.99 default](hparams_defaults_validation.json)
+averaged 91.8% across two. The gains were 2.83 points on seed 1 and 4.50 on seed 2.
+Seed 0 lacked a matching default checkpoint. Only 0.995 received two additional runs.
+We trained `main-g995` for 3,000 updates and fine-tuned `obstacles-g995` for 1,000.
+Validation selected `final_policy.pt` over the earlier `final_policy_v1.pt`.
 
 | Policy | Iteration | Validation | Test, standard | L5 | Test, obstacles | Obstacles L5 |
 | --- | --- | --- | --- | --- | --- | --- |

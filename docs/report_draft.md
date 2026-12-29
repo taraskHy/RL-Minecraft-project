@@ -10,8 +10,9 @@ in simulation and repeat the same movements in Minecraft?
 
 We trained a policy with proximal policy optimization (PPO) on generated
 courses. It completed **98.4% of 1,200 unseen standard courses** and
-**95.2% of 1,200 obstacle courses** in simulation. A Mineflayer bot
-matched all 124 simulated outcomes on a local Minecraft 1.21.4 server.
+**95.2% of 1,200 obstacle courses** in simulation. On a local Minecraft
+1.21.4 server, a Mineflayer bot completed 119 of 124 courses. All 124
+outcomes matched simulation, including the five failures.
 We then tested two harder problems, choosing a route without a platform
 list and jumping around walls.
 
@@ -36,7 +37,7 @@ The server checks the position using Minecraft's collision order. In 40
 recorded runs, corrections occurred only at wall corners where the two
 positions differed by more than 0.25 blocks (section 7.8).
 
-Our PyTorch simulator (`parkour/physics.py`) preserves the operand order
+Our [PyTorch simulator](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/physics.py) preserves the operand order
 of prismarine-physics 1.11.1 in float64. It models acceleration, sprint
 boosts, drag, gravity, jump cooldown, collisions and step-up. The bot ignores
 the server's extra sprint modifier to match vanilla sprint speed.
@@ -46,7 +47,7 @@ blocks, slime, ladders and water.
 We compared random actions on random block fields against the Node.js
 library using the same 1e-7 collision tolerance. Across 99,000 ticks on CPU
 and GPU, the largest position error was **1.4e-14 blocks**. Ground,
-collision and cooldown flags always matched (`results/physics_parity.json`).
+collision and cooldown flags always matched in the [parity tests](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/physics_parity.json).
 Separate checks cover the extensions (`results/physics_parity_*.json` and
 `tests/test_physics_parity.py`).
 
@@ -107,7 +108,7 @@ The simulator applies yaw first, advances physics one tick and updates *k*.
 Transitions are deterministic given the state and action. Training samples
 courses at reset and actions at each tick.
 
-**Reward.** The terms below add together each tick (`parkour/env.py`).
+**Reward.** The [environment](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/env.py#L721-L766) adds these terms each tick.
 Remaining distance runs from the feet to the next platform's top centre,
 then centre to centre along the route.
 
@@ -121,18 +122,23 @@ then centre to centre along the route.
 | Stall | 0 after 200 ticks without progress | Truncate and bootstrap |
 
 The fall limit is one block below the lowest platform top from *k*−1 to
-*k*+2. Stalling means no increase in *k*. The 3,000-tick cap exceeds the
-2,400 ticks allowed by the stall rule on 12 jumps. Section 7.7 tests a
-terminal stall penalty.
+*k*+2. Stalling means no increase in *k*. On a 12-jump course, the stall
+rule limits play to 2,400 ticks, below both the 3,000-tick training cap
+and the 4,000-tick evaluation cap. Section 7.7 tests a terminal stall penalty.
 
 **Why PPO?** A small change in jump timing can turn a landing into a fall.
 We chose PPO (Schulman et al., 2017) because its clipped objective
 discourages large changes in action probabilities as we train for several
-epochs on each batch. PPO needs fresh experience after each update.
-Simulating thousands of courses in parallel on the GPU makes that practical.
+epochs on each batch. Advantage actor-critic (A2C) typically updates once
+per rollout. Our [PPO implementation](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/train.py#L760-L815)
+uses up to four epochs, with early stopping when the policy changes too
+much. Parallel simulation on the GPU makes fresh rollouts practical.
+We did not benchmark A2C.
 
 Continuous motion and varied layouts make a table of states impractical.
-The actor uses five discrete action heads to represent 252 combinations.
+The [actor](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/model.py#L99-L131) represents 252 combinations
+with five independent action heads. PPO sums their log probabilities to
+compute the joint probability ratio.
 Generalised advantage estimation (Schulman et al., 2016) helps credit
 earlier actions, such as starting a sprint, for a later landing. We used
 λ = 0.95 to balance bias and variance and raised the default discount
@@ -147,6 +153,8 @@ minibatches (eight for the gate).
 
 **Curriculum.** Each unlocked level has weight 1. The next has weight 3
 until success reaches 60% over at least 2,000 episodes. It then unlocks.
+Every 20 updates, we replace one eighth of the 8,192 training courses
+and restart affected episodes after bootstrapping.
 
 **Stability.** Three early updates cut training success from roughly 75–80%
 to 15–17% within two iterations. We clamped log probability ratios, added
@@ -165,17 +173,19 @@ wall-jump skill. The offline bot runs the same JavaScript on
 prismarine-physics without a server.
 
 The **replay check** repeats recorded actions from the recorded start in
-simulation and compares positions each tick. The **policy check** runs the
-policy independently from the same start after ten idle ticks and compares
-outcomes.
+simulation and compares positions each tick. The [**policy check**](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/live.py#L306-L318)
+runs the policy independently after ten idle ticks to match the bot's
+start. The [full simulator benchmark](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/route_eval.py#L93-L106)
+starts immediately.
 
 ## 7. Results
 
 Unless labelled otherwise, results are simulator test scores using
 deterministic actions. We chose settings and checkpoints on validation.
-Early experiments logged test curves during training. Later runs evaluated
-each selected setting once on its test set, with additional comparisons
-labelled below. The run logs and tables are indexed in `results/README.md`.
+Early runs logged test curves during training, including 20 evaluations
+of each test set for the final policy. Later runs tested the validation
+winner once, with additional comparisons labelled below. Links to the
+[experiment records](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/README.md) and code refer to the archived revision.
 
 ### 7.1 Main run
 
@@ -213,25 +223,27 @@ Removing the landing bonus lowered the mean but the ranges overlapped.
 Distance shaping cut the time to 80% from 140 to 50 million ticks. Uniform sampling
 took slightly longer than the curriculum and finished at a similar score.
 
-Hiding the route caused the largest loss overall. After turns, the next
-platform often lay outside the scan.
+Hiding the [platform slots](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/configs/sweep_extra.json#L6-L8) caused the
+largest loss overall. The agent still saw the fraction of the route completed.
+After turns, the next platform often lay outside the scan.
 
 ### 7.3 Hyperparameters and final policy
 
-We varied one setting at a time for 0.52 billion ticks, using seed 0 unless
-specified (`configs/sweep_hparams.json`). Scores are percentages. Defaults
-averaged 91.8 on validation (two seeds), 93.3 on test and 72.0 on test
-level 5 (three seeds). The 4,096-environment run used 4,000 updates to
-match the tick budget.
+We tested [nine changes](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/configs/sweep_hparams.json) one at a time for
+0.52 billion ticks on seed 0. The 4,096-environment run used 4,000 updates
+to match this budget. Only discount 0.995 cleared our three-point validation
+threshold, so we repeated it with seeds 1 and 2.
 
-Only discount 0.995 beat the validation baseline by at least three points
-in all three seeds (95.2%, 95.8%, 95.2%). On a 120–200 tick course it
-retains 37–55% of the goal bonus at the start, versus 13–30% at 0.99.
-The larger network led on level 5 in one run but missed the validation
-threshold.
+Discount 0.995 averaged [95.4% on validation](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/README.md#L49-L68)
+across three seeds. The [0.99 default](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/hparams_defaults_validation.json)
+averaged 91.8% across two. Matched gains were 2.83 and 4.50 percentage
+points for seeds 1 and 2. Seed 0 lacked a matching default checkpoint.
+On a 120–200 tick course, 0.995 retains 37–55% of the goal bonus at the
+start, versus 13–30% at 0.99. The larger network led on level 5 in one run.
 
 | Change | Validation | Test | Test level 5 |
 | --- | --- | --- | --- |
+| Default (2 validation seeds, 3 test seeds) | 91.8 | 93.3 | 72.0 |
 | discount 0.98 | 89.2 | 90.4 | 58.0 |
 | **discount 0.995 (3 seeds)** | **95.4** | **95.2** | **76.3** |
 | entropy 0.001 | 94.3 | 94.1 | 70.5 |
@@ -243,7 +255,8 @@ threshold.
 | 4,096 environments | 91.5 | 92.0 | 60.0 |
 
 We trained `main-g995` for 3,000 updates, then fine-tuned on obstacles for
-1,000. Iteration 699 of `obstacles-g995` scored 97.6% on validation versus
+1,000. [Iteration 699](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/runs/obstacles-g995/eval_val_log.csv#L15)
+of `obstacles-g995` scored 97.6% on validation versus
 96.6% for `obstacles-ft`, the 0.99 baseline. This selected checkpoint
 (`results/final_policy.pt`) raised standard test success from 97.1% to
 98.4% and obstacle success from 93.6% to 95.2%. Level 5 rose from 90.5%
@@ -280,17 +293,22 @@ extra training alone. We kept the original final policy.
 
 ### 7.6 Offline and live tests
 
-The final policy completed 59/60 standard, 57/60 obstacle and 3/4
-hand-built courses both offline and in Minecraft. All outcomes and tick
-counts matched simulation. The server made zero corrections. Maximum
+The final policy completed 59/60 standard, [57/60 obstacle](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/games/v2-live-obstacles/summary.json)
+and 3/4 hand-built courses both offline and in Minecraft. All outcomes
+and tick counts matched the ten-tick policy check. The same 60 obstacle
+courses yielded 54 finishes with an immediate start. Seven outcomes changed
+between the two start protocols. The server made zero corrections. Maximum
 replay errors were 7.1e-15 blocks offline and 2.1e-14 live. The failed
 hand-built course required a jump around a wall, absent from training.
 
 ### 7.7 Learning to jump around walls
 
 A *neo* requires jumping around the end of a wall and landing on its far
-side. Cross-entropy search (Rubinstein, 1999) found landings on 16 of 18
-single-neo layouts, at rates of one per 2,000–16,000 sampled sequences.
+side. [Cross-entropy search](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/cem.py#L81-L100)
+(Rubinstein, 1999) found landings on 16 of 18 single-neo layouts.
+For each solved layout, the first successful batch contained 1 to 8
+landings in 16,384 attempts. [One layout](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/configs/jump_cem.json#L167-L181)
+first succeeded in batch 21, after 344,064 samples through that batch.
 Extending the wall by one or two blocks produced no landings across 64
 layouts, even with a run-up. This does not prove impossibility.
 
@@ -357,22 +375,24 @@ the 7–11 course variation from changing the search seed.
 before takeoff through the landing after the target. PPO trained on arrival
 states from the final policy on 63,777 training courses. The first skill
 scored 264/320 on family 41 but stalled on four layouts. DAgger added
-planner labels on these layouts. Fresh tests yielded 86.6% after two rounds
-(family 50) and 82.8% after the third corrected round (d4, family 51).
-A single 320-course sample varies by about four percentage points.
+planner labels on these layouts. After two rounds the skill scored 86.6%
+on family 50. The next version, d4, completed **265/320 (82.8%)** on its
+[fresh primary test](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/neo/skill_test.jsonl#L6) (family 51), below the 85% target.
 
 | Single-neo courses | Planner | Skill d4 | DAgger 4 alone |
 | --- | --- | --- | --- |
 | Validation 40 | 286/320 | 289/320 | 146/320 |
-| Test 41 | 276/320 | 274/320 | 137/320 |
-| Tests 49–51 | 856/960 | 830/960 | Not tested |
+| Primary for d4 (51) | 284/320 | 265/320 | Not tested |
+| Additional (41) | 276/320 | 274/320 | 137/320 |
+| Additional (49, 50) | 572/640 | 565/640 | Not tested |
 | Offline and live, first 64 of 41 | 55/64 | 55/64 | 26/64 |
 
-The first three rows use strict simulator counts. The last shows ordinary
-completions in each bot. Family 51 was d4's primary test. Including the
-additional comparisons, d4 scored **86.25% over 1,280 courses** without
-search, versus 88.4% for the planner. Switching to d4 via the learned
-router gave 84.1%.
+The first four rows count strict simulator completions. The last counts
+ordinary finishes in each bot. Families 41, 49 and 50 had already been
+used to test earlier versions. [Pooling all four test sets](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/neo/skill_test.jsonl#L6-L9)
+gives **1,104/1,280 (86.25%)** for d4 without search and
+[1,132/1,280 (88.4%)](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/neo/assist_test.jsonl#L5-L8) for the planner.
+Switching to d4 via the learned router gave 84.1%.
 
 **Server checks.** The planner initially completed 58/64 in both bots.
 After validation we also planned the first jump and rejected plans drifting
@@ -404,8 +424,9 @@ of the next platform supplies a label during training only. We selected
 the best validation mean among 14 candidates subject to beating the planner
 on both sets (97.89% standard and 95.56% obstacle).
 
-**Direct policy.** We also trained `noroute-v2` from scratch with a
-wider scan and memory of three landings in place of the platform slots.
+**Direct policy.** We trained [`noroute-v2`](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/runs/noroute-v2/config.json#L48-L49)
+from scratch with both the platform slots and route progress hidden.
+It used a wider scan and a memory of three landings.
 Beams and pillars accounted for 10 of its 23 live obstacle failures.
 
 | Test set | Given list | Greedy | Router | Direct |
@@ -416,8 +437,9 @@ Beams and pillars accounted for 10 of its 23 live obstacle failures.
 | Standard, live | 59/60 | 51/60 | 57/60 | 55/60 |
 | Obstacles, live | 57/60 | 56/60 | 56/60 | 37/60 |
 
-Across 2,400 simulator tests the router gained five percentage points over
-the planner. It alone finished 155 courses and the planner alone finished
+Across 2,400 [paired simulator tests](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/routing/router_test_paired.json#L33-L44)
+the router gained five percentage points over the planner (95% bootstrap
+interval over courses, 3.92–6.08 points). It alone finished 155 courses and the planner alone finished
 35 (McNemar p = 3.2e-19). Wrong-platform failures fell from 80 to 12 on
 standard courses and 80 to 8 on obstacles. Live router outcomes matched
 simulation with zero corrections.
@@ -435,7 +457,9 @@ shaped blocks, slime and ladders. Each of the four groups received equal
 weight. Standard and obstacle scores were pooled except for ice, where
 30% of platforms used ice.
 
-Distillation raised mean test success from 83.70% to **86.45%**. The
+Distillation raised the [four-group mean](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/docs/combine_policies.md#L72-L79)
+from 83.70% to **86.45%**. Weighting each course equally gave a gain of
+2.04 points (6,335 versus 6,188 finishes in 7,200 courses). The
 combined policy trailed the final policy by about one point on basic courses
 (95.8% versus 96.8%) and ice (96.8% versus 97.8%). It exceeded the best
 specialists on advanced courses (66.8% versus 63.9%) and new blocks
@@ -446,7 +470,9 @@ zero server corrections.
 A PPO gate choosing among seven frozen experts at the start and each
 landing (Jacobs et al., 1991) led the combined network on validation
 (87.75% versus 86.98%) but scored similarly on test (86.80% versus
-86.45%, simulator only).
+86.45%, simulator only). The gate had [11 extra inputs](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/gate.py#L14-L17)
+and could select the distilled policy itself. This comparison measures
+the two systems as a whole.
 
 ### 7.11 Two neos, slime, posts and water
 
@@ -496,6 +522,12 @@ attempt those jumps without pausing for search. The planner still led
 on every new terrain test, particularly slime, where the observation
 omits the block material.
 
+**Comparison with prior work.** MineRL and VPT use human demonstrations
+or video. Our agent learns in simulation and reads motion and block
+geometry directly. This isolates movement control and transfer to
+Mineflayer. The completion rates tell us little about learning from pixels
+or playing survival tasks.
+
 **Scope.** Test seeds measure generalisation within a generator. Scripted
 jumps from rest underestimate possible routes, and the final policy
 trained on stone. The bot uses commands for construction and reset.
@@ -503,7 +535,11 @@ Planning pauses play. Training used an RTX 5080 and an RTX 4060 Ti for
 routing.
 
 **Uncertainty.** Most hyperparameter settings, router variants, the
-combined network and the gate used one training run each. Selecting the
+combined network and the gate used one training run each. In the archived
+[training code](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/env.py#L573-L579), evaluation reset PyTorch's
+global seed, so evaluation timing could affect later training samples.
+The current code isolates those draws. All scores here come from the
+original runs. Selecting the
 best of many validation checkpoints can inflate validation scores.
 Small live samples check simulator agreement and give little power to
 rank policies. Search-seed variation exceeds the planner's margin over
@@ -511,12 +547,13 @@ the single-neo target.
 
 ## 9. Conclusion
 
-PPO transferred from generated courses to a local Minecraft server,
-matching all 124 final-policy checks. A learned router recovered five of
+PPO transferred from generated courses to a local Minecraft server.
+All 124 outcomes matched simulation. A learned router recovered five of
 the 5.4 percentage points lost when the greedy planner replaced the
-course list. Wall jumps required targeted training. A specialist trained
-from the jumping policy's arrival states completed 86.25% of 1,280
-single-neo courses without online search. The remaining priorities are
+course list. The d4 wall-jump specialist finished **265/320 (82.8%)**
+on its fresh test, below the 85% target. Including three sets used to
+test earlier versions, it finished **1,104/1,280 (86.25%)** without
+online search. The remaining priorities are
 corner checks for learned skills, better slime observations and evaluation
 on independently built maps.
 

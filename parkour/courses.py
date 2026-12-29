@@ -1,9 +1,8 @@
 """Procedural parkour courses.
 
 A course is a chain of rectangular one-block-thick platforms floating in the
-void. The agent starts on platform 0 and must land on every platform in turn
-until it stands on the last one (the goal). Platforms are axis-aligned boxes
-of stone; nothing else is solid.
+void. The agent starts on platform 0 and may skip platforms to reach the
+last one (the goal). The basic course uses axis-aligned stone platforms.
 
 Each jump between consecutive platforms is described by a ``JumpSpec``:
 

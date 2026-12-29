@@ -1,5 +1,5 @@
 {
-  "description": "Reward and curriculum ablation, 1000 PPO iterations (524M env steps) per run, 3 seeds per arm. The full arm's seed 0 is the first 1000 iterations of main-s0 (identical settings; constant learning rate).",
+  "description": "Reward and curriculum ablation, 1000 PPO iterations (524M env steps) per run, 3 seeds per arm. The full arm's seed 0 is the first 1000 iterations of main-s0 (identical settings with a KL-adaptive learning rate).",
   "common": ["--iterations", "1000"],
   "runs": [
     {"run": "full-s1", "args": ["--seed", "1"]},

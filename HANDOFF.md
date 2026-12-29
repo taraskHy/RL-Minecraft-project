@@ -153,16 +153,16 @@ between the markers.
 
 <!-- BEGIN AUTO-SNAPSHOT: written by `python -m parkour.handoff`; edits inside are overwritten -->
 
-Generated on top of commit `6a85e31` (2026-12-29 22:13, branch `cleanup/project-docs`): Rebuild the advanced and ice viewer from verified local recordings when the export revision is missing
+Generated on top of commit `e961969` (2026-12-29 23:04, branch `cleanup/project-docs`): Isolate evaluation and environment sampling from PPO training randomness
 
 | Document | Last change | Commits since |
 | --- | --- | --- |
 | `HANDOFF.md` | updated together with this snapshot | 0 |
-| `TEAM_STATUS.md` | `8185f1f` 2026-12-29 21:41 | 5 |
-| `README.md` | `709f700` 2026-12-29 21:45 | 3 |
-| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 9 |
-| `docs/report_draft.md` | `6f31d2e` 2026-12-29 21:44 | 4 |
-| `results/README.md` | `501d12c` 2026-12-29 21:25 | 10 |
+| `TEAM_STATUS.md` | updated together with this snapshot | 0 |
+| `README.md` | updated together with this snapshot | 0 |
+| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 11 |
+| `docs/report_draft.md` | updated together with this snapshot | 0 |
+| `results/README.md` | updated together with this snapshot | 0 |
 | `results/DATA.md` | updated together with this snapshot | 0 |
 
 <!-- snapshot data: compared by `python -m parkour.handoff --check` -->

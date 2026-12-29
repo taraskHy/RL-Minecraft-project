@@ -150,7 +150,8 @@ def unindexed(results: Path) -> list[str]:
     index = results / "DATA.md"
     if not index.exists():
         return []
-    tokens = {t.strip() for t in re.findall(r"`([^`]+)`", index.read_text(encoding="utf-8"))}
+    # Match inline filenames without pairing a command fence with the next entry.
+    tokens = {t.strip() for t in re.findall(r"`([^`\n]+)`", index.read_text(encoding="utf-8"))}
     patterns = [t for t in tokens if "*" in t]
 
     def named(rel: str) -> bool:

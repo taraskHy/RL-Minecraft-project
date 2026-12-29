@@ -84,6 +84,44 @@ and saved `updates_*.pt` snapshots. Other local inputs include
 `runs/neo_skill_bank_v1.pt` and `runs/neo_skill_dagger_*.pt`.
 `python -m parkour.report` refreshes the tables from that archive.
 
+## Reproduce the specialist scores
+
+From the repository root, use the [simulator evaluator](../parkour/neo_assist.py)
+with the final policy and the matching specialist. This command checks the
+fresh d4 test. Use a new output file each time because the evaluator appends
+one JSON record per run.
+
+```bash
+python -m parkour.neo_assist --off --set single --family 51 --skill results/neo_skill_v3.pt --device cpu --out runs/d4-51.jsonl
+```
+
+Compare `completed_neo_done` with the [recorded counts](neo/skill_test.jsonl).
+For d4, family 51 gave **265/320 (82.8%)**, below the 85% target.
+Repeating the command for families 41, 49 and 50 gives 274, 274 and 291
+strict completions. Pooling all four sets gives **1,104/1,280 (86.25%)**.
+Those three additional sets had already been used to test earlier versions.
+
+For the other tests in section 7.11, substitute these arguments and a
+different output path. Keep `--off` to disable search.
+
+| `--set` | `--family` | `--skill` | `--skill-blocks` | Strict finishes |
+| --- | ---: | --- | --- | ---: |
+| two | 53 | `results/neo_skill.pt` | neo | 236/320 |
+| single | 54 | `results/neo_skill.pt` | neo | 278/320 |
+| slime | 56 | `results/slime_skill.pt` | special | 261/320 |
+| posts | 58 | `results/posts_skill.pt` | special | 285/320 |
+| water | 101 | `results/water_skill.pt` | water | 260/288 |
+
+The [router comparison](../parkour/route_eval.py) and [distilled policy](../parkour/skills.py)
+also use shipped weights. Compare the outputs to the [paired tests](routing/router_test_paired.json)
+and the [four-group scores](../docs/combine_policies.md). Retraining the original
+specialists requires the training inputs listed above.
+
+```bash
+python -m parkour.route_eval --router results/routing/router_policy.pt --set test --rules local --out runs/router-check
+python -m parkour.skills matrix --split test --candidate distilled=results/combined_policy.pt --out runs/distilled-check.json
+```
+
 ## Simulator checks
 
 | Files | Measurement |

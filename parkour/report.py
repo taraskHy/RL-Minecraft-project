@@ -34,7 +34,7 @@ ARMS = {
     "nolanding": ("no landing bonus", ["nolanding-s0", "nolanding-s1", "nolanding-s2"]),
     "nofall": ("no fall penalty", ["nofall-s0", "nofall-s1", "nofall-s2"]),
     "uniform": ("no curriculum (levels uniform)", ["uniform-s0", "uniform-s1", "uniform-s2"]),
-    "noroute": ("platform positions hidden: block scan + goal only", ["noroute-s0", "noroute-s1", "noroute-s2"]),
+    "noroute": ("platform slots hidden, route progress visible", ["noroute-s0", "noroute-s1", "noroute-s2"]),
 }
 # Keep series colors consistent across figures.
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
@@ -531,11 +531,21 @@ def neo_skill(out: Path) -> list:
            if r.get("run_id") in ("assist_parts/single41-test-planner", "assist_parts/single49-test-planner",
                                   "assist_parts/single50-test-planner", "assist_parts/single51-test-planner")}
     if tests:
-        lines += ["", f"Tests (strict, plain in brackets), each version played once on its own test set and the others",
-                  "labelled additional (the tag says which); the planner's setting on the same courses beside it. Each version",
-                  "was the most strict on family 40 when it was chosen: a2 of 37 snapshots, d2 (two DAgger rounds) of 62",
-                  f"candidates, d4 (a third, corrected round) of all {len(val)}:", "",
-                  "| Skill | Test set | Played as | Neo skill | Final policy + neo planner |", "| --- | --- | --- | --- | --- |"]
+        lines += ["", "Each version led on strict validation completions when selected. We chose a2 from 37",
+                  "snapshots, d2 from 62 candidates and d4 from 82. The table above also includes later",
+                  "two-neo candidates. The test table gives strict completions with ordinary finishes in parentheses.", ""]
+        families = (51, 41, 49, 50)
+        d4 = {r["family"]: r for r in tests if r["skill"] == "runs/neo-skill-d4/checkpoints/updates_00400.pt"}
+        if d4.keys() >= set(families):
+            primary = d4[51]
+            rate = pct(primary["completed_neo_done"] / primary["courses"])
+            passed = sum(d4[f]["completed_neo_done"] for f in families)
+            total = sum(d4[f]["courses"] for f in families)
+            lines += [f"On [family 51](neo/skill_test.jsonl), its fresh test, d4 completed "
+                      f"**{primary['completed_neo_done']}/{primary['courses']} ({rate}%)**.",
+                      f"Pooling it with families 41, 49 and 50, used for earlier versions, gives **{passed:,}/{total:,} "
+                      f"({100 * passed / total:.2f}%)**.", ""]
+        lines += ["| Skill | Test set | Played as | Neo skill | Final policy + neo planner |", "| --- | --- | --- | --- | --- |"]
         for r in tests:
             p = ref.get(r["family"])
             kind = "additional" if r.get("tag", "").startswith("ADDITIONAL") else "test, once"
@@ -972,11 +982,11 @@ def main(argv=None):
     v1 = RUNS / "obstacles-ft" / "summary.json"
     if v2.exists() and v1.exists():
         lines += ["## Final policy: discount 0.995", "",
-                  "The hyperparameter study's only setting that beat the defaults by more than 3 points on validation",
-                  "(discount 0.995, all three seeds) was trained with the main run's recipe (`main-g995`, 3,000",
-                  "iterations) and the same obstacle fine-tune (`obstacles-g995`, 1,000 iterations). Chosen on validation",
-                  "against the first final policy (`obstacles-ft`); since then `results/final_policy.pt` (the first one is",
-                  "`results/final_policy_v1.pt`).", "",
+                  "Discount 0.995 averaged 95.4% on validation across three seeds. The [0.99 default](hparams_defaults_validation.json)",
+                  "averaged 91.8% across two. The gains were 2.83 points on seed 1 and 4.50 on seed 2.",
+                  "Seed 0 lacked a matching default checkpoint. Only 0.995 received two additional runs.",
+                  "We trained `main-g995` for 3,000 updates and fine-tuned `obstacles-g995` for 1,000.",
+                  "Validation selected `final_policy.pt` over the earlier `final_policy_v1.pt`.", "",
                   "| Policy | Iteration | Validation | Test, standard | L5 | Test, obstacles | Obstacles L5 |",
                   "| --- | --- | --- | --- | --- | --- | --- |"]
         for name, path in (("first final policy `obstacles-ft` (discount 0.99)", v1), ("final policy `obstacles-g995` (discount 0.995)", v2)):

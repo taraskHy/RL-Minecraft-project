@@ -70,6 +70,12 @@ class Snapshot(unittest.TestCase):
         missing = H.unindexed(self.write_results())
         self.assertEqual(missing, ["`b.json`", "`games/y-1/`", "`sub/` (1 file)"])
 
+    def test_command_block_does_not_hide_later_entries(self):
+        res = self.write_results()
+        with (res / "DATA.md").open("a") as index:
+            index.write("```bash\npython -m parkour.neo_assist --help\n```\nSee `b.json` and `sub/`.\n")
+        self.assertEqual(H.unindexed(res), ["`games/y-1/`", "`sub/f.json`"])
+
     def test_checkpoint_paths_from_another_pc_are_shortened(self):
         self.assertEqual(H.short_path("C:\\pc\\repo\\runs\\a\\best.pt"), "runs/a/best.pt")
         self.assertEqual(H.short_path("results/final_policy.pt"), "results/final_policy.pt")

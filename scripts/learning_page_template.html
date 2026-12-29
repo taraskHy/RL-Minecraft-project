@@ -168,7 +168,7 @@ footer { font-size: 13px; color: var(--muted); padding-top: 18px; max-width: 80c
     <div><h3>What it was paid for</h3><p>Getting closer to the goal along the course, +1 per new platform, +10 at the goal, −5 for falling, −0.01 per tick.</p></div>
     <div><h3>Where it got stuck</h3><p>Neo jumps (around the end of a wall): it learned to stand still instead. Imitating a search-based planner (behaviour cloning, then DAgger) taught them.</p></div>
   </div>
-  <p>The final policy completes <b>98.4%</b> of unseen standard courses and <b>95.2%</b> with obstacles (simulator, test sets played once), and in real Minecraft it finished exactly the courses the simulator said it would. The rest of this page goes one layer down at a time.</p>
+  <p>The validation winner finished <b>98.4%</b> of standard and <b>95.2%</b> of obstacle courses in simulation. In Minecraft the bot finished 119 of 124 courses. All outcomes matched the simulator when both started after ten idle ticks.</p>
 </section>
 
 <section id="world">
@@ -267,7 +267,7 @@ footer { font-size: 13px; color: var(--muted); padding-top: 18px; max-width: 80c
     <li><b>Distance shaping speeds learning up</b> without changing the end result: 0.14 billion ticks to reach 80% without it, against 0.05 with it.</li>
     <li><b>The landing bonus</b> helps level 5 on average (72.0% against 59.5%), but the seeds overlap, so three seeds show no reliable effect.</li>
     <li><b>The curriculum</b> did not raise the final score at this budget; uniform sampling learned a little more slowly.</li>
-    <li><b>Seeing the route matters most of all.</b> With the platform inputs hidden (only the block scan and the goal), success ends at 82.4%: after a turn the next platform is often outside the scan.</li>
+    <li><b>Hiding the platform slots</b> cut success to 82.4%. The agent still saw its route progress, the goal and local blocks. After a turn the next platform was often outside the scan.</li>
   </ul>
   <details><summary>Show the numbers</summary><div class="tablebox"><table id="ablTable"></table></div></details>
 </section>
@@ -314,7 +314,7 @@ L   = L<sub>π</sub> + 1.0 · L<sub>V</sub> − 0.005 · H(π)                  
   <p>At iteration 1, the policy is uniformly random: 99.9% of its games end in a fall and it collects −5.4 per game on average. By the end it finishes 96.7% of its training games, with an average return of +53.6 (<code>train_log.csv</code>).</p>
   <div class="chart" id="curveChart">
     <h4>Success on held-out courses, by difficulty level</h4>
-    <p class="sub">The main run with discount 0.995 (<code>main-g995</code>), 200 test courses per level every 50 iterations. These curves were logged during training and never used to choose anything.</p>
+    <p class="sub">The main run with discount 0.995 (<code>main-g995</code>) logged 200 test courses per level every 50 iterations. We selected checkpoints on validation.</p>
     <div class="legend" id="curveLegend"></div>
     <svg id="curveSvg" viewBox="0 0 760 300" role="img" aria-label="Held-out success per level over training"></svg>
   </div>
@@ -357,12 +357,12 @@ L   = L<sub>π</sub> + 1.0 · L<sub>V</sub> − 0.005 · H(π)                  
     <div class="legend" id="discLegend"></div>
     <svg id="discSvg" viewBox="0 0 760 240" role="img" aria-label="Discount weight against ticks ahead for two discounts"></svg>
   </div>
-  <p>A 10-jump course takes 120 to 200 ticks. With γ = 0.99 the +10 goal bonus is worth 30% to 13% of its value at the start; with 0.995, 55% to 37%, so the far goal pulls harder. In a sweep of one setting at a time, γ = 0.995 was the only change that beat the defaults by 3 points on validation in all three seeds (95.4% against 91.8%; level 5 on test: 76.3% against 72.0%), so the final policy uses it (<code>configs/sweep_hparams.json</code>).</p>
+  <p>At the start of a 120 to 200 tick course, the +10 goal bonus retains 13% to 30% of its value with γ = 0.99 and 37% to 55% with γ = 0.995. Only 0.995 cleared the initial three-point threshold, so we repeated it on two more seeds. It averaged 95.4% on validation across three seeds. The <a href="../results/hparams_defaults_validation.json">default</a> averaged 91.8% across two. Matched gains were 2.83 and 4.50 percentage points on seeds 1 and 2. Seed 0 lacked a matching default checkpoint.</p>
 </section>
 
 <section id="neo">
   <h2><span class="num">9</span>Where PPO failed: neo jumps</h2>
-  <p>A <b>neo</b> is a jump around the end of a wall: take off beside it, swing around its end in the air, land on the far side. It is possible but extremely tight: a cross-entropy search found a landing for 16 of 18 single-neo layouts, but only 1 in 2,000 to 16,000 sampled action sequences landed.</p>
+  <p>A <b>neo</b> requires jumping around the end of a wall. Cross-entropy search found landings on 16 of 18 single-neo layouts. For each solved layout, the first successful batch contained 1 to 8 landings in 16,384 attempts.</p>
   <h3>The diagnosis: the agent learned to refuse</h3>
   <p>Trained on courses with neos, the policy made none of the 13 single-neo jump types from a standing start: on 11 of them it stood still until the 200-tick stall rule every time. Under this reward that is the rational choice:</p>
   <div class="callout">
@@ -409,16 +409,18 @@ flowchart LR
     <li><b>PPO plus a teacher.</b> PPO on these episodes, and for the hardest types, DAgger labels from the planner at the skill's own takeoffs and in its own flight (imitation weight 0.3).</li>
   </ul>
   <div class="tablebox"><table>
-    <thead><tr><th>Courses (test, played once, simulator)</th><th class="n">Skill network, no search</th><th class="n">Planner search</th><th class="n">Real Minecraft (first 64)</th></tr></thead>
+    <thead><tr><th>Simulator test</th><th class="n">Skill network, no search</th><th class="n">Planner search</th><th class="n">Minecraft finishes</th></tr></thead>
     <tbody>
-      <tr><td>one neo (1,280 courses over 4 sets)</td><td class="n">86.25%</td><td class="n">88.4%</td><td class="n">55 of 64</td></tr>
+      <tr><td>one neo, d4 primary test (family 51)</td><td class="n">265/320 (82.8%)</td><td class="n">284/320 (88.75%)</td><td class="n">not played</td></tr>
+      <tr><td>one neo, d4 pooled (four sets)</td><td class="n">1,104/1,280 (86.25%)</td><td class="n">88.4%</td><td class="n">55 of 64 (family 41)</td></tr>
       <tr><td>two neos</td><td class="n">73.75%</td><td class="n">76.6%</td><td class="n">48 of 64</td></tr>
       <tr><td>slime-heavy (4 bounces per course)</td><td class="n">81.6%</td><td class="n">95.3%</td><td class="n">48 of 64</td></tr>
       <tr><td>narrow posts</td><td class="n">89.1%</td><td class="n">97.2%</td><td class="n">not played</td></tr>
       <tr><td>water (2 pools per course)</td><td class="n">90.3%</td><td class="n">98.6%</td><td class="n">60 of 64</td></tr>
     </tbody>
   </table></div>
-  <p class="cap">Without the skill, the final policy alone completes 0 of 320 slime-heavy and 7 of 288 water validation courses. Data: <code>results/neo/skill_test.jsonl</code>, <code>assist_test.jsonl</code>, <code>results/games/</code>. Every real-Minecraft run had the simulator's outcome on every course.</p>
+  <p class="cap">On the <a href="../results/neo/skill_test.jsonl">fresh test</a>, d4 fell short of the 85% target. The pooled score includes families 41, 49 and 50, used to test earlier versions. Strict simulator scores require each neo takeoff and landing in order. The live column counts ordinary finishes on the first 64 courses. Each live outcome in these checks matched simulation.</p>
+  <p class="cap">Without the skill, the final policy alone completed 0 of 320 slime-heavy and 7 of 288 water validation courses. See the <a href="../results/README.md">experiment tables</a>.</p>
 </section>
 
 <section id="router">
@@ -462,7 +464,7 @@ flowchart LR
     <dt>DAgger</dt><dd>Dataset aggregation: label the states the learner itself visits with the teacher's actions, so it learns to recover from its own mistakes.</dd>
     <dt>Distillation</dt><dd>Training a student to match teachers' action distributions.</dd>
     <dt>Semi-MDP / option</dt><dd>A decision that lasts many ticks: the router's choice of platform, a skill's whole block.</dd>
-    <dt>Validation / test</dt><dd>Separate held-out course families: choices are made on validation, and each test set is played once and only reported.</dd>
+    <dt>Validation / test</dt><dd>Validation selects checkpoints. The final training run logged both test sets at 20 checkpoints. Later runs using <code>--test-once</code> tested only the validation winner.</dd>
   </dl>
 </section>
 

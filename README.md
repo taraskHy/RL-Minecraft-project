@@ -46,8 +46,10 @@ Minecraft columns cover 60 courses each from the same sets.
 
 With the course list, both bots also finished 3 of 4 hand-designed courses.
 The missed course requires jumps around walls (neos), absent from the final
-policy's training. The 124 live episodes matched simulation with no server
-corrections. The [physics comparison](results/physics_parity.json) measured a
+policy's training. All 124 outcomes, including five failures, matched the
+[simulator check](parkour/live.py) that waits ten idle ticks like the bot.
+The full benchmark starts immediately. The server made no corrections.
+The [physics comparison](results/physics_parity.json) measured a
 maximum position error of 1.42 × 10⁻¹⁴ blocks over 99,000 ticks.
 
 See the [experiments](results/README.md) for ablations, tuning and specialist
@@ -98,6 +100,10 @@ python -m parkour.planner --checkpoint results/final_policy.pt --family 1
 python -m parkour.planner --checkpoint results/final_policy.pt --family 1 --obstacles
 ```
 
+For the [wall-jump specialist](results/DATA.md#reproduce-the-specialist-scores),
+the fresh test yielded 265/320 (82.8%). Pooling that set with three used
+for earlier versions gave 1,104/1,280 (86.25%).
+
 Training uses family 0. Held-out courses use
 `numpy.random.default_rng([2026, family, level])`. Families 2 and 5 select
 checkpoints. Families 1 and 4 measure standard and obstacle test success. Evaluation takes the most likely action in each head, once per course.
@@ -106,7 +112,11 @@ Each test set has 200 courses per level and up to 10 jumps per course.
 ### Retrain on a GPU
 
 Train for 3,000 iterations, then fine-tune for 1,000 with a 0.3 obstacle
-probability per jump. Both runs use seed 0. GPU training can vary between runs.
+probability per jump. Both runs use seed 0. The archived runs predate the
+[change to environment sampling](parkour/env.py). Evaluation now uses a
+separate random generator, so new training runs can produce different
+weights even with the same seed. The [regression test](tests/test_training_lifecycle.py)
+checks that changing the evaluation interval leaves CPU training unchanged.
 
 ```bash
 python -m parkour.train --run main-g995 --gamma 0.995
