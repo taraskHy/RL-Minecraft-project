@@ -68,9 +68,10 @@ larger simulator sets establish the performance difference.
 | Standard | [57/60](route_offline_summary.json) | [57/60](route_live_summary.json) | [51/60](../games/v2-tuned-planner-live/summary.json) | [59/60](../games/v2-live/summary.json) |
 | Obstacles | [56/60](route_offline_obstacles_summary.json) | [56/60](route_live_obstacles_summary.json) | [56/60](../games/v2-tuned-planner-live-obstacles/summary.json) | [57/60](../games/v2-live-obstacles/summary.json) |
 
-An earlier offline check of A at iteration 99 scored
-[57/60](route_a_offline_summary.json) and
-[55/60](route_a_offline_obstacles_summary.json). It did not affect selection.
+In an earlier offline check, A at iteration 99 completed
+[57/60 standard courses](https://github.com/taraskHy/RL-Minecraft-project/blob/709f700dad7a91bab0f9c8056c9bfba12d665fb1/results/routing/route_a_offline_summary.json)
+and [55/60 obstacle courses](https://github.com/taraskHy/RL-Minecraft-project/blob/709f700dad7a91bab0f9c8056c9bfba12d665fb1/results/routing/route_a_offline_obstacles_summary.json).
+This check did not affect checkpoint selection.
 
 ## Reproduce
 

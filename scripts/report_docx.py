@@ -5,7 +5,7 @@
 Converts docs/report_draft.md with pandoc into results/report_draft.docx:
 Arial 12, 1.5 line spacing for the text (table cells single-spaced),
 one-inch margins (the course's format), figures from results/figures/.
-With --pdf, the script saves the same PDF in results/ and docs/ and prints
+With --pdf, the script saves docs/report_draft.pdf and prints
 page counts with and without references. The body must be 8 to 20 pages.
 Needs pandoc and python-docx (and LibreOffice and pdftotext for --pdf);
 none of them is part of setup.cmd. On the training PC: pandoc 3.12.1 and
@@ -113,11 +113,10 @@ def main(argv=None):
         office = shutil.which("soffice") or shutil.which("libreoffice")
         if not office:
             sys.exit("LibreOffice is not installed")
-        subprocess.run([office, "--headless", "--convert-to", "pdf", "--outdir", str(OUT.parent), str(OUT)],
+        subprocess.run([office, "--headless", "--convert-to", "pdf", "--outdir", str(SOURCE.parent), str(OUT)],
                        check=True, capture_output=True)
-        pdf = OUT.with_suffix(".pdf")
+        pdf = SOURCE.with_suffix(".pdf")
         total, ref_page, end = page_counts(pdf)
-        shutil.copyfile(pdf, SOURCE.with_suffix(".pdf"))
         body = (ref_page - 1) if ref_page else total
         print(f"wrote {pdf.relative_to(ROOT)}: {total} pages; {body} before the references page, and the body "
               f"ends on page {end} (the limit is 8 to 20 pages without the references)")

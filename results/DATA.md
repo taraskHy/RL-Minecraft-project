@@ -66,10 +66,10 @@ every 50 updates. `hp-envs4096` used 131,072 ticks and evaluated every
 | `noroute-v2`, `advanced-ft*`, `neo-stall`, `neo-bc`, `neo-dagger*` | Learning without a route, advanced jumps, stall penalties, demonstrations and successive rounds of DAgger. |
 | `g995-adv`, `g995-ice*`, `g995-extra` | Specialist fine-tunes including 20 ice seeds. |
 | `combined-distill`, `combined-union`, `skills-hh-ft`, `neo-combined-r1` | Distillation, PPO control and two follow-up fine-tunes. |
-| `gate-r1`, `gate-r1-swap1`, `gate-smoke-*` | Expert selection and replacement. The smoke runs measure speed only. |
+| `gate-r1`, `gate-r1-swap1` | Expert selection and replacement. |
 | `neo-skill-a*`, `neo-skill-d*`, `neo-skill-t*` | PPO on arrival states, planner imitation and training on two neos. |
 | `slime-skill-*`, `water-skill-*` | Slime and post specialists, and water specialists with 355 inputs. |
-| `_v1_unstable/`, `final-v2`, `neo-control-aborted`, `neo-dagger-collapsed` | Failed or abandoned runs retained for diagnosis. |
+| `_v1_unstable/`, `neo-dagger-collapsed` | Training logs from early runs that collapsed. |
 | `progress-demo`, `film-pov` | A 400-update demonstration run and a separate archive of first-person recordings. |
 
 The training machine keeps the full archive outside Git. From the
@@ -90,7 +90,7 @@ and saved `updates_*.pt` snapshots. Other local inputs include
 | `ice_preview.json`, `extra/` | Ice coverage tests, extra jump types at 16 angles (`jump_eval_final_policy.json`) and whole courses with and without planning (`course_preview_family1.json`). |
 | `level5_closer_look.json`, `level5_control.json` | Level 5 fine-tunes and controls on validation families 46 and 47, 2,000 courses each. |
 | `level5_by_position.json`, `level5_pause_test.jsonl`, `jump_failures.json` | Family 11 position and pause studies, plus test failures by jump type, position and obstacle. Original analysis scripts are at commit `640e040`. |
-| `corner_scan.json` | Replayed wall-corner collisions against server logs. Compares the planner's velocity check with actual displacement and server corrections. |
+| `corner_scan.json` | Wall-corner collisions in the original 40-run scan. Compares the planner's velocity check with actual displacement and server corrections. |
 
 ## Routing and combined policies
 
@@ -106,14 +106,13 @@ and saved `updates_*.pt` snapshots. Other local inputs include
   `skill_validation.jsonl` and `skill_test.jsonl`, and individual decisions
   in `details/NAME.json.gz`. See `breakdown.json` for failures,
   `ordinary.json` and `ordinary-D.json` for standard-course checks, and
-  `games/NAME/` for bot recordings.
+  [`results/games/`](games/) for bot recordings.
 - [Distillation](../docs/combine_policies.md) in `skills/` uses
-  `validation_matrix.json` and `validation_matrix.part*.json` to select
+  [`validation_matrix.json`](skills/validation_matrix.json) to select
   teachers and initial weights. `combined_test_comparison.json` combines
   existing test scores with `test_matrix_*.json` for missing comparisons
   on families 1, 4 and 16. `gate_headroom.json` estimates the best
-  possible expert selection on validation. `defaults_check.json` records
-  the unchanged default training behaviour.
+  possible expert selection on validation.
 
 ## Neo jumps and other skills
 
@@ -142,12 +141,13 @@ to distinguish a fresh test from an additional evaluation.
 
 ## Bot recordings
 
-[Game folders](games/) contain `courses.json`, `episodes.jsonl.gz`
-(actions, positions, velocities and plans), `summary.md` and
-`summary.json`. Live runs use a Minecraft Java 1.21.4 server and include
-`server.log.gz`. Offline runs use the same JavaScript on prismarine-physics
-without a server. The per-level summaries are `offline_summary.md`,
-`live_summary.md`, `offline_summary_v1.md` and `live_summary_v1.md`.
+[Game folders](games/) contain a `summary.json` for each completed run.
+All 66 live runs include `courses.json`, `episodes.jsonl.gz` (actions,
+positions, velocities and plans) and `server.log.gz` from Minecraft Java
+1.21.4. Offline trials use the same JavaScript with prismarine-physics.
+Eighteen older offline trials retain only their summaries. For scores by
+level, see [`offline_summary.md`](offline_summary.md) and
+[`live_summary.md`](live_summary.md).
 
 | Folder names under `games/` | Recordings |
 | --- | --- |
@@ -161,7 +161,7 @@ without a server. The per-level summaries are `offline_summary.md`,
 | `two53-live-skill-t1`, `two53-offline-skill-t1`, `two53-live-skill-t1-router`, `two53-offline-skill-t1-router` | Two-neo skill on the first 64 test courses. Both modes completed 48 with the course list and 50 with routing. |
 | `slime56-live-skill-sp3c`, `slime56-offline-skill-sp3c`, `water101-live-skill-w1-u300`, `water101-offline-skill-w1-u300` | Both modes completed 48/64 slime courses and 60/64 water courses. |
 | `skill-replays-*-65`, `skill-replays-untrained-*`, `skill-replays-neo-network-*`, `skill-replays-neo-planner-*` | 65 showcase courses, eight courses on unseen shapes and 16 single-neo courses. Inputs are in `skill-replays-courses*.json`. |
-| `skill-replays-live`, `skill-replays-offline` | Earlier series. The live run stopped after 14 episodes when a carpet broke and has no summary. |
+| `skill-replays-offline` | Summary of the original 45 courses, now included in the 65-course set. |
 | `film-*`, `progress-demo-games__*` | First-person recordings and the same courses replayed at successive training stages. |
 | `offline-*`, `live-smoke`, `live-rainbow-test`, `viewer-test`, `neo-preview__bot`, `neo-full`, `cheat-check` | Early checks and preview recordings. |
 
@@ -173,26 +173,23 @@ also appears in the 31-course neo set.
 
 ## Reports, figures and replays
 
-- [Report source](../docs/report_draft.md), [`report_draft.pdf`](report_draft.pdf)
-  and [`report_draft.docx`](report_draft.docx). `audit_claims.json` records
-  the 28 October audit of 829 claims across six documents. Of 111 flagged
-  claims, 60 were confirmed wrong, 14 disputed and 37 cleared.
+- [Report source](../docs/report_draft.md), [PDF](../docs/report_draft.pdf)
+  and [`report_draft.docx`](report_draft.docx).
 - `figures/` contains `training_main-s0.png`, `training_obstacles-ft.png`,
   `training__v1_unstable_main-s0.png`, `main_learning_curve.png`,
   `ablation_curves.png` and `jumps.png`.
-- Open [`showcase.html`](showcase.html), [`learning.html`](learning.html)
-  or [`overnight_plan.html`](overnight_plan.html) locally for the overview,
-  training method and early experiment plan.
+- Open [`showcase.html`](showcase.html) for the project overview and
+  [`learning.html`](learning.html) for the training method.
 
 | Page | Recordings |
 | --- | --- |
 | [`real_replays.html`](real_replays.html) | 448 live episodes across eight sets, including failures and changes between policies. |
 | [`replay_viewer.html`](replay_viewer.html) | 124 live recordings with the first policy. |
-| [`progress.html`](progress.html), [`neo_preview.html`](neo_preview.html), [`theatre.html`](theatre.html) | Training stages, early neo attempts and ghost races. |
+| [`progress.html`](progress.html), [`theatre.html`](theatre.html) | Training stages and seven ghost races. |
 | [`skill_replays.html`](skill_replays.html), [`replays.html`](replays.html) | 210 recordings on 89 courses. The embedded page uses preview stills in `replays/` (`*.jpg`). |
 | [`showcase_replays.html`](showcase_replays.html) | 45 offline recordings of the advanced and ice policies. The page embeds the data. Rebuilding requires the export at commit `6994797fa6d6f71e41172867e388ff00af940d96` or a copy of `exports/advanced-ice-replays/` via `--dir`. |
 
-[`videos/`](videos/) holds 1080p MP4 files. `ghost_race_*.mp4` compares
+[`videos/`](videos/) holds 1080p MP4 files. `ghost_race_00_tour.mp4` compares
 ten offline snapshots of `progress-demo`. `real_minecraft_*.mp4` records
 the live bot in first person. Suffixes identify the greedy planner
 (`_no_course_list`), learned router (`_router`), final policy (`_final`)
@@ -201,7 +198,5 @@ of recorded neo, planner and no-route episodes.
 
 ## Training operations
 
-`operations/` contains specialist comparisons (`g995-*-comparison.json`),
-the queue state (`queue-state-20261029.json`), GPU records
-(`full-gpu-transition-20261029.json`, `gpu-limit-*`) and
-`extra-feasibility-reconciliation.json`.
+`operations/` contains specialist comparisons (`g995-*-comparison.json`)
+and `extra-feasibility-reconciliation.json`.

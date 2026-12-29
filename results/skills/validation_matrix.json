@@ -45,8 +45,8 @@
   ]
  },
  "parts": [
-  "results/skills/validation_matrix.part1.json",
-  "results/skills/validation_matrix.part2.json"
+  "https://github.com/taraskHy/RL-Minecraft-project/blob/709f700dad7a91bab0f9c8056c9bfba12d665fb1/results/skills/validation_matrix.part1.json",
+  "https://github.com/taraskHy/RL-Minecraft-project/blob/709f700dad7a91bab0f9c8056c9bfba12d665fb1/results/skills/validation_matrix.part2.json"
  ],
  "candidates": {
   "final": {

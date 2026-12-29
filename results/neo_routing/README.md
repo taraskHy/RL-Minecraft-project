@@ -94,8 +94,8 @@ for the course-list planner.
 
 | Setting | Offline prismarine-physics | Minecraft Java 1.21.4 |
 | --- | ---: | ---: |
-| C | [52/64](games/single41-offline-routeneo/summary.json) | [52/64](games/single41-live-routeneo/summary.json) |
-| D, additional check | [59/64](games/single41-offline-routeneo-D/summary.json) | [59/64](games/single41-live-routeneo-D/summary.json) |
+| C | [52/64](../games/single41-offline-routeneo/summary.json) | [52/64](../games/single41-live-routeneo/summary.json) |
+| D, additional check | [59/64](../games/single41-offline-routeneo-D/summary.json) | [59/64](../games/single41-live-routeneo-D/summary.json) |
 | Course-list planner | [55/64](../games/single41-offline-corner/summary.json) | [55/64](../games/single41-live-corner/summary.json) |
 
 The live server made zero corrections. Maximum replay error for C and D

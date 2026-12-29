@@ -141,8 +141,8 @@ separate checkout, keep new experiment records in a separate results folder.
 Update [the data index](results/DATA.md) when adding files.
 
 `python scripts/report_docx.py --pdf` exports [the report](docs/report_draft.md)
-to Word and PDF in `results/` and copies the [PDF](docs/report_draft.pdf)
-beside the source. It uses Pandoc, python-docx, LibreOffice and pdftotext.
+to [Word](results/report_draft.docx) and [PDF](docs/report_draft.pdf).
+It uses Pandoc, python-docx, LibreOffice and pdftotext.
 The body should be 8–20 pages excluding references.
 
 ## 8. Archived runs and games
@@ -153,17 +153,17 @@ between the markers.
 
 <!-- BEGIN AUTO-SNAPSHOT: written by `python -m parkour.handoff`; edits inside are overwritten -->
 
-Generated on top of commit `6f31d2e` (2026-12-29 21:44, branch `cleanup/project-docs`): Explain why PPO fits parkour timing and parallel simulation
+Generated on top of commit `5a184f9` (2026-12-29 22:09, branch `cleanup/project-docs`): Keep each Windows launcher exit inside its command check
 
 | Document | Last change | Commits since |
 | --- | --- | --- |
 | `HANDOFF.md` | updated together with this snapshot | 0 |
-| `TEAM_STATUS.md` | `8185f1f` 2026-12-29 21:41 | 1 |
-| `README.md` | updated together with this snapshot | 0 |
-| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 5 |
-| `docs/report_draft.md` | `6f31d2e` 2026-12-29 21:44 | 0 |
-| `results/README.md` | `501d12c` 2026-12-29 21:25 | 6 |
-| `results/DATA.md` | `501d12c` 2026-12-29 21:25 | 6 |
+| `TEAM_STATUS.md` | `8185f1f` 2026-12-29 21:41 | 3 |
+| `README.md` | `709f700` 2026-12-29 21:45 | 1 |
+| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 7 |
+| `docs/report_draft.md` | `6f31d2e` 2026-12-29 21:44 | 2 |
+| `results/README.md` | `501d12c` 2026-12-29 21:25 | 8 |
+| `results/DATA.md` | updated together with this snapshot | 0 |
 
 <!-- snapshot data: compared by `python -m parkour.handoff --check` -->
 
@@ -187,7 +187,6 @@ Simulator, held-out test set. "Picked" is the validation-selected checkpoint (`b
 | `advanced-ft3` | 599 | 0.31 | 499 | 82.7 | 83.6 | 83.5 | 80.6 |
 | `combined-distill` | 999 | 0.52 | 899 | 87.0 | 90.0 | - | - |
 | `combined-union` | 999 | 0.52 | 799 | 84.7 | 88.7 | - | - |
-| `final-v2` | 499 | 0.26 | 499 | 89.6 | 88.5 | 88.5 | 88.1 |
 | `full-s1` | 999 | 0.52 | - | - | - | 94.2 | - |
 | `full-s2` | 999 | 0.52 | 949 | 93.0 | 93.1 | 91.9 | - |
 | `g995-adv` | 999 | 0.52 | 99 | 81.8 | 82.3 | - | - |
@@ -214,9 +213,6 @@ Simulator, held-out test set. "Picked" is the validation-selected checkpoint (`b
 | `g995-ice-s9` | 999 | 0.52 | 149 | 96.8 | 97.3 | - | - |
 | `gate-r1` | 149 | 0.08 | 99 | 87.8 | 86.8 | - | - |
 | `gate-r1-swap1` | 37 | 0.02 | 31 | 87.4 | - | - | - |
-| `gate-smoke-1024` | 5 | 0.00 | 5 | 81.7 | - | - | - |
-| `gate-smoke-8192` | 4 | 0.00 | 4 | 84.4 | - | - | - |
-| `gate-smoke-fix-8192` | 5 | 0.00 | 2 | 84.4 | - | - | - |
 | `hp-ent0.001` | 999 | 0.52 | 999 | 94.3 | 94.1 | 94.1 | - |
 | `hp-ent0.02` | 999 | 0.52 | 549 | 91.7 | 92.2 | 91.5 | - |
 | `hp-envs4096` | 3999 | 0.52 | 3599 | 93.7 | 94.2 | 92.0 | - |

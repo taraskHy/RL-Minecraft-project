@@ -1,9 +1,9 @@
-"""Copy this branch's bot runs into results/neo_routing/games/NAME, in parkour.report's format (archive()).
+"""Copy selected bot runs into results/games/NAME using the same layout as parkour.report.
 
     python scripts/archive_neo_routing_games.py runs/NAME [runs/NAME ...]
 
-courses.json, summary.json, summary.md as they are; episodes.jsonl and server.log gzipped with mtime 0 (the same
-records give the same bytes). results/games/ is parkour.report's own output, so this branch keeps its runs here.
+Copy courses.json and summary.json unchanged. Compress episodes.jsonl and
+server.log with mtime 0 so identical records produce identical archives.
 """
 import gzip
 import shutil
@@ -11,8 +11,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "results" / "neo_routing" / "games"
-GAME_FILES = ("courses.json", "summary.json", "summary.md")  # parkour.report.GAME_FILES
+RUNS = ROOT / "runs"
+OUT = ROOT / "results" / "games"
+GAME_FILES = ("courses.json", "summary.json")  # parkour.report.GAME_FILES
 
 
 def main(argv):
@@ -20,7 +21,8 @@ def main(argv):
         run = Path(arg).resolve()
         if not (run / "episodes.jsonl").exists() or not (run / "summary.json").exists():
             raise SystemExit(f"{run}: not a finished bot run (no episodes.jsonl or summary.json)")
-        dst = OUT / run.name
+        name = "__".join(run.relative_to(RUNS).parts) if RUNS in run.parents else run.name
+        dst = OUT / name
         dst.mkdir(parents=True, exist_ok=True)
         for f in GAME_FILES:
             if (run / f).exists():

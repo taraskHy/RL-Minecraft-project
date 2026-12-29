@@ -163,7 +163,7 @@ def fig_jumps(jump: dict, path: Path):
 
 RUN_FILES =("config.json", "train_log.csv", "eval_log.csv", "eval_val_log.csv", "eval_obstacles_log.csv",
              "summary.json")
-GAME_FILES = ("courses.json", "summary.json", "summary.md")
+GAME_FILES = ("courses.json", "summary.json")
 
 
 def archive(out: Path) -> None:
@@ -1038,7 +1038,7 @@ def main(argv=None):
     lines += new_abilities(out)
     lines += one_network(out)
 
-    for name in ("offline", "live", "offline_v1", "live_v1"):
+    for name in ("offline", "live"):
         p = out / f"{name}_summary.md"
         if p.exists():
             lines += [f"## {name.capitalize()} check", "", p.read_text().replace("# ", "### ", 1), ""]

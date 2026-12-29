@@ -2,7 +2,7 @@
 
     python -m parkour.skills matrix --candidate final=results/final_policy.pt --candidate adv=runs/g995-adv/checkpoints/best.pt ...
     python -m parkour.skills matrix --part 1/2 ...      # every second candidate, for two processes on two GPU slots
-    python -m parkour.skills choose results/skills/validation_matrix.part*.json --out results/skills/validation_matrix.json
+    python -m parkour.skills choose results/skills/validation_matrix.json --out choice.json
     python -m parkour.skills matrix --split test --groups ice --candidate ... --out results/skills/test_ice.json
     python -m parkour.skills matrix --split test --groups advanced --parts obstacles ...   # only what was never tested
 
