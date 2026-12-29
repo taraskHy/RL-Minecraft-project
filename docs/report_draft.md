@@ -1,6 +1,6 @@
 # Learning Minecraft Parkour That Transfers to Unseen Courses
 
-**Team:** [names and student IDs]. Introduction to Reinforcement Learning, final project.
+**Team:** Ethan Hyatt - 331250803, Noam Malka - 331184887, Itay Shoor - 216187922. Introduction to Reinforcement Learning, final project.
 
 ## 1. Introduction
 
