@@ -152,17 +152,17 @@ between the markers.
 
 <!-- BEGIN AUTO-SNAPSHOT: written by `python -m parkour.handoff`; edits inside are overwritten -->
 
-Generated on top of commit `0b9c18b` (2026-12-29 21:29, branch `cleanup/project-docs`): Trim scheduling notes from two routing validation tags
+Generated on top of commit `36c344d` (2026-12-29 21:31, branch `cleanup/project-docs`): Remove the presentation guide from the project results
 
 | Document | Last change | Commits since |
 | --- | --- | --- |
 | `HANDOFF.md` | updated together with this snapshot | 0 |
-| `TEAM_STATUS.md` | updated together with this snapshot | 0 |
-| `README.md` | updated together with this snapshot | 0 |
-| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 1 |
-| `docs/report_draft.md` | `8e857ab` 2026-12-29 21:25 | 4 |
-| `results/README.md` | `501d12c` 2026-12-29 21:25 | 2 |
-| `results/DATA.md` | `501d12c` 2026-12-29 21:25 | 2 |
+| `TEAM_STATUS.md` | `36c344d` 2026-12-29 21:31 | 0 |
+| `README.md` | `36c344d` 2026-12-29 21:31 | 0 |
+| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 2 |
+| `docs/report_draft.md` | `8e857ab` 2026-12-29 21:25 | 5 |
+| `results/README.md` | `501d12c` 2026-12-29 21:25 | 3 |
+| `results/DATA.md` | `501d12c` 2026-12-29 21:25 | 3 |
 
 <!-- snapshot data: compared by `python -m parkour.handoff --check` -->
 

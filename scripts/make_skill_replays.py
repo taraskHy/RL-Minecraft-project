@@ -31,6 +31,9 @@ To record another set, run python -m parkour.live [--offline] with
 --checkpoint results/combined_policy.pt --courses-file FILE --out NEW_DIR.
 For the neo planner use results/final_policy.pt with --assist set to the
 JSON equivalent of PLANNER_SETTING. Use fresh output directories.
+To reproduce the archived neo planner runs, set CUDA_VISIBLE_DEVICES=-1
+before starting parkour.live. The planner ran on CPU, and CUDA draws
+different random samples even with the same seed.
 
 Frame zero is the initial state. Frame t+1 follows action t. Positions
 and velocities are rounded to six decimals for display. Yaw and platform
