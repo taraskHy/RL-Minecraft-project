@@ -1,33 +1,19 @@
-"""Water pieces for courses (opt-in; HANDOFF.md section 3, 1 Nov): a pool between two platforms.
+"""Generate pools between platforms and identify water-skill segments.
 
-The simulator moves a player in water exactly as prismarine-physics does (``physics.World(water=...)``, checked
-against the real engine: ``tests/test_physics_parity.py`` ``test_water_cpu``). A piece is one jump of a course, from
-a takeoff platform over (or down into) a pool to the exit platform on the pool's far rim:
+Stone basins hold still source blocks up to the rim. The player must
+enter the water and climb over the far rim. A blocked horizontal move
+with clearance above gives 0.3 upward velocity in prismarine-physics.
 
-    takeoff    gap    near wall | water ... water | exit (the far wall's top row, and one row beyond it)
-    -------           ----------+-----------------+------
-                                |      basin      |
+* Drop pools are 3–8 rows below takeoff, 6–8 long and 2–3 deep.
+* Swim columns are one block wide, five long and 4–6 deep.
+* Channels are 5–8 long and two deep, entered at rim height or one row up.
 
-The water fills a stone basin up to the rim row, so in the real game it has no air beside it or below it and does
-not flow: every cell is a still source. The player gets out over the far rim by the engine's own jump out of the
-water (blocked sideways with room above: 0.3 upward). Three kinds, by their numbers (``WaterSpec``):
+Course.water holds (x, y, z, level) cells and Course.extra holds the basin.
+In water the ordinary fall and obstacle rules are suspended. The water
+skill controls these segments with --skill-blocks water.
 
-  drop    a pool breaking a drop: the takeoff 3-8 rows above the water, the pool 6-8 long and 2-3 deep
-  column  a column to swim up: a narrow pool (1 wide, 5 long) 4-6 deep that the player sinks into and swims up out
-          of (a shaft entered at its foot would need an opening there, which in the real game lets the water out)
-  swim    a gap to swim across: a long shallow channel (5-8 long, 2 deep), entered from the rim's height or 1 above
-
-Every pool is longer than a jump from the takeoff reaches (the final policy, which never saw water, clears none
-dry: ``tests/test_water.py``), so a piece is passed only through the water.
-
-``water_piece`` builds the cells of one piece after a takeoff platform; ``water_course`` makes a short course of
-ordinary jumps with water pieces in it. Courses keep the water in ``Course.water`` (x, y, z, level 0) and the basin
-in ``Course.extra``; in water the environment's fall and obstacle rules do not apply (``env.in_water``).
-
-The held-out water sets (``water_set``; HANDOFF.md section 3, 1 Nov 21:20): families 100 (validation) and 101
-(test), 288 courses of 8 jumps, 2 of them water pieces (``water_plan``); training courses with one piece on
-families 102-107 (``water_training_courses``). ``water_takeoffs`` finds a course's water jumps, ``water_cps`` and
-``water_blocks`` hand them to the water skill (``neo_assist --skill-blocks water``, ``neo_skill bank --water``).
+Families 100 and 101 each contain 288 validation or test courses with
+two water pieces in eight jumps. Families 102–107 train on one piece.
 """
 from __future__ import annotations
 
@@ -216,7 +202,7 @@ def water_course(rng: np.random.Generator, basic: list[list[C.JumpSpec]], pieces
     return c
 
 
-WATER_VALIDATION_FAMILY = 100  # the water sets (HANDOFF.md section 3, 1 Nov); 96 and 99 are only tests' streams
+WATER_VALIDATION_FAMILY = 100  # 96 and 99 are reserved for unit tests
 WATER_TEST_FAMILY = 101
 WATER_TRAIN_FAMILIES = tuple(range(102, 108))  # training courses with one water piece; nothing else uses them
 WATER_PATTERNS = ((1, 4), (2, 5), (3, 6), (1, 6), (2, 7), (4, 7))  # spec positions of a set course's 2 pieces:

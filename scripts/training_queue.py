@@ -1,7 +1,6 @@
 """Two-slot Windows training queue. Control: runs/training_control.json.
 
-Only launches training; the main session publishes results. Existing logical
-training process trees count towards the global two-job cap. A gaming change
+Existing training process trees count toward the two-job cap. A gaming change
 requests a clean checkpoint pause and resumes the same run with the new limits.
 A plan job may name its own starting checkpoint (``init``, default
 results/final_policy.pt). With ``"auto_seeds": false`` in the control file the

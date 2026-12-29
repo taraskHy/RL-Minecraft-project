@@ -1,15 +1,13 @@
-"""The first N courses of a single-neo set as a course file for the bots (parkour.live --courses-file).
+"""Export the first N courses in simulator order for parkour.live --courses-file.
 
     python scripts/single_neo_bot_courses.py OUT.json [--family 41] [--n 64]
-    python scripts/single_neo_bot_courses.py OUT.json --set two --family 53   (a two-neo set, 1 Nov)
-    python scripts/single_neo_bot_courses.py OUT.json --set water --family 101   (a water set, 1 Nov)
-    python scripts/single_neo_bot_courses.py OUT.json --set slime --family 56   (the slime-heavy set; posts: 58)
+    python scripts/single_neo_bot_courses.py OUT.json --set two --family 53
+    python scripts/single_neo_bot_courses.py OUT.json --set water --family 101
+    python scripts/single_neo_bot_courses.py OUT.json --set slime --family 56
 
-HANDOFF.md section 3 (rules of 29 Oct, 17:49): after the simulator's test on family 41, the offline bot and, only if
-it matches the simulator on every course, real Minecraft play the first 64 test courses (each of the 32 single-neo
-types twice), with the policy alone and with the planner. Course i of the file is course i of
-parkour.neo_assist.single_neo_courses(family), so the planner's per-request seeds (by course index) are the
-simulator run's.
+Order determines each planner request's seed. The first 64 single-neo
+courses cover all 32 types twice. Compare offline and simulator outcomes
+on the same starts before running on a server.
 """
 import argparse
 import hashlib

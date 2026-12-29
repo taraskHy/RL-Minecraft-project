@@ -56,7 +56,7 @@ both orders (``corner_gap``), and one with a tick more than L apart counts
 as no landing: a neo's search restarts, an ordinary jump brakes and
 retries. It is stricter than the server: it also drops ticks the server only
 logs, and ticks it would not flag at all (the server orders the bot's
-displacement, ``corner_gap`` the tick's velocity); HANDOFF.md section 3.
+displacement, ``corner_gap`` the tick's velocity).
 
 Every course's record says whether the bot did its neos as neos
 (``neo_done``): it stood on each neo's takeoff before on any later platform,
@@ -135,11 +135,11 @@ MIXED_TEST_FAMILY = 14
 MIXED_VALIDATION_FAMILY = 15
 SINGLE_VALIDATION_FAMILY = 40  # the single-neo sets (families 18-39 are the routing work's)
 SINGLE_TEST_FAMILY = 41
-SINGLE_FRESH_TEST_FAMILY = 49  # a second single-neo test set, for the neo skill (HANDOFF.md section 3, 31 Oct)
-SINGLE_FRESH_TEST_FAMILY_2 = 50  # a third, for a later version of the neo skill (31 Oct, 11:43)
-SINGLE_FRESH_TEST_FAMILY_3 = 51  # a fourth, for the third DAgger round's version (31 Oct, 13:49)
-SINGLE_FRESH_TEST_FAMILY_4 = 54  # a fifth, for a two-neo version of the skill (1 Nov)
-TWO_VALIDATION_FAMILY = 52  # the two-neo sets (HANDOFF.md section 3, 1 Nov)
+SINGLE_FRESH_TEST_FAMILY = 49  # fresh single-neo sets for successive skill versions
+SINGLE_FRESH_TEST_FAMILY_2 = 50
+SINGLE_FRESH_TEST_FAMILY_3 = 51
+SINGLE_FRESH_TEST_FAMILY_4 = 54
+TWO_VALIDATION_FAMILY = 52
 TWO_TEST_FAMILY = 53
 SLIME_TEST_FAMILY = 56  # the slime-heavy and post-heavy sets (parkour.slime; 55 and 57 are their validation families)
 POSTS_TEST_FAMILY = 58

@@ -1,108 +1,42 @@
-"""Skill gate: at the start and at every landing, a learned choice of the frozen expert that plays next.
+"""Choose a frozen expert at the start and on each new platform.
 
-HANDOFF.md section 3 ("After those two, if it pays: a skill gate", and the rules fixed on 29 Oct at 20:15 and
-20:20). Opt-in: nothing else in the project imports this module.
-
-    python -m parkour.gate train --run NAME [--experts configs/gate_experts.json] [--iterations 150] [--save-at 50,100]
+    python -m parkour.gate train --run NAME --experts configs/gate_experts.json --iterations 150 --save-at 50,100
     python -m parkour.gate train --run NAME-swap1 --init-from runs/NAME/checkpoints/best.pt --experts NEW.json --swap
-    python -m parkour.gate eval --checkpoint runs/NAME/checkpoints/best.pt [--split validation] [--per-level 100]
-                                [--fixed-slot SLOT] [--experts FILE --swap] [--out FILE] [--force]
-    python -m parkour.gate eval --fixed-slot SLOT [--experts FILE]        (one expert alone, no gate)
+    python -m parkour.gate eval --checkpoint runs/NAME/checkpoints/best.pt --split validation
+    python -m parkour.gate eval --fixed-slot SLOT --experts FILE
 
-Experts are slots. ``configs/gate_experts.json`` lists slots {slot, skill, checkpoint[, sha1]}: checkpoint paths
-relative to the repository root, the optional sha1 checked when the file is read, and skill the slot's swap
-criterion of the 20:20 rule (basic, ice and extra: that group's validation; neo: the single-neo set, family 40,
-strict metric, policy alone; all: the mean over the four groups). An experts file is read from the path as given
-when it exists, else relative to the repository root, like the checkpoints in it. Every expert is loaded with
-``parkour.train.load_frozen`` and acts deterministically, the argmax of every head, as in every evaluation (one
-network per distinct checkpoint, each run on every row every tick, so that a gate fixed to one slot plays bit for
-bit like ``parkour.train.evaluate`` on that expert). The gate picks a slot, never a network: a gate checkpoint
-stores its slot list with each checkpoint's sha1, and loading it with another slot list (a checkpoint overwritten
-in place included) is refused unless ``--swap`` is given. ``--swap`` may replace the checkpoint of any slot while
-the slots themselves (names, order, skills) stay; each replacement is logged in the run's config.json under "swaps"
-(slot, old and new checkpoint and sha1).
+Each expert takes deterministic actions until progress advances. The gate
+samples a slot during training and takes the argmax during evaluation.
+Slots store a name, skill, checkpoint and optional SHA-1. Loading different
+weights requires --swap, which preserves slot names, order and skills and
+records the change in config.json.
 
-Decisions: at every episode start and whenever the progress index cp increases (a landing on a new platform),
-the gate chooses a slot; that expert plays every tick until the next decision or the end of the episode.
+The gate adds 11 features to the policy's 255 inputs. It encodes the
+current and next platforms as stone, ice, slime, shaped block or ladder
+and checks for a ceiling over the next platform. At the goal the next
+platform features are zero. GateFeatures refreshes replaced pool entries.
 
-Inputs (266 numbers): the experts' 255-number observation, then 11 features they lack (FEATURE_NAMES): the block
-kind of the current platform (index cp) and of the next one (cp + 1) as one-hots over stone, ice, slime, shaped,
-ladder, and whether a ceiling covers the next platform (a head-hitter runway). They are derived per platform from
-the course data the CoursePool holds (``platform_tags``):
-  - ice: the platform's index is in ``Course.ice`` (ice_prob platforms and ice run-ups);
-  - slime: its index is in ``Course.slime`` (slime pads);
-  - shaped: its index is a key of ``Course.shapes`` (slabs, soul sand, fence posts, ...);
-  - ladder: it is the top of a ladder climb, i.e. a cell (x, y, z, facing) of ``Course.ladders`` lies in the
-    platform's own block row y, one block before its footprint along the climb's heading ((x + hx, z + hz) inside
-    the footprint, with the heading the facing encodes as ``courses._ladder`` writes it: facing 3 +x, 0 +z,
-    1 -x, 2 -z); the takeoff, at the other end of the ladder, does not count;
-  - several kinds on one platform (no course of skills mode has that): the first of ladder, slime, shaped, ice;
-    none: stone;
-  - ceiling: an obstacle cell (``Course.extra``) above the platform's footprint 2 or 3 air blocks above its top
-    face, i.e. in block row y + 3 or y + 4: the rows the observation's scan reports as a ceiling to a player
-    standing on that platform (``env.SCAN_CEILING_LEVELS`` above the feet cell y + 1). In generated courses only
-    head-hitter roofs (``courses._ceiling``) lie there; beams, pillars and neo walls never stand over a platform.
-  - The next platform's one-hot and ceiling flag are zero past the goal.
-``GateFeatures`` keeps these per-platform tables on the pool's device and rebuilds the row of every course the pool
-has replaced (``CoursePool.replace`` bumps ``CoursePool.version``) before its next lookup, so the inputs follow the
-training pool's refreshes by themselves.
-The gate has its own observation normaliser (``model.RunningNorm``, updated as parkour.train updates its own: from
-the inputs of every decision during a rollout, used from the next rollout on) and two MLPs (``model.mlp``, ELU,
-``--hidden`` 256,128): the actor's logits over the slots and the critic's value. Training samples the slot with its
-own random generator (``--seed``), so the evaluations' environments, which reseed torch, do not reset it.
+PPO operates on decisions of variable duration. A transition sums rewards
+over its ticks, discounts the next value by gamma**ticks and applies GAE
+with lambda per decision. Time limits and course replacements bootstrap
+the final value. True terminals have zero continuation value.
 
-Training (``train``) is PPO on the decisions as a semi-MDP. An update collects ``--rollout`` ticks in each of
-``--num-envs`` environments, as parkour.train does. A transition runs from one decision to the next (or the
-episode's end); its reward is the sum of the environment's rewards over its ticks, and it is discounted per
-transition: delta = R + gamma^ticks * V(next decision) - V, with gamma 0.995 per tick, and GAE lambda 0.95 over
-the decisions (A = delta + gamma^ticks * lambda * A(next)). An episode's end cuts the chain: 0 after a success, a
-fall or a stall with a stall penalty; after a time limit (the env's truncation) the gate's value of the final
-state on the episode's own course and cp, as parkour.train bootstraps truncations. A decision still running when a
-rollout ends is carried into the next rollout and completes there. It keeps its slot and its stored
-log-probability (the behaviour policy's, the importance ratio's denominator), but its input is normalised again by
-the current normaliser and valued by the current critic, like every other value of the GAE it enters (a value
-stored by an older critic would shift its advantage by the critic's change, most for long options such as
-stalls). The update uses the transitions completed in its rollout and cuts GAE at the rollout's end with the value
-of the state there. The gate samples its slot in training and takes the argmax in evaluation. PPO settings are
-parkour.train's (epochs 4, minibatches 8, clip 0.2 with the dual clip 3, KL-adaptive learning rate, early stop at
-KL 0.05, entropy 0.005, value weight 1, advantage normalisation). The KL that adapts the learning rate and stops an
-update early is, as in parkour.train, the policy's change since the update began: measured against the policy at
-the update's start, not against the stored log-probabilities (for a carried decision those are an older policy's,
-which would put a floor under the KL). Two choices for a critic that starts from nothing: the value loss is the
-plain squared error (``--value-clip 0``; parkour.train clips each value's change to 0.2 per update, made for
-fine-tuning calibrated critics, which would hold returns of tens of reward units for hundreds of updates;
-``--value-clip 0.2`` restores it), and the gradient norm is clipped for the actor and the critic separately.
+An unfinished decision carries its slot and behavior log probability
+across rollouts. The current normalizer and critic recompute its value.
+The importance ratio uses the stored probability. The KL stop and learning
+rate use the policy at the start of the update, so carried decisions do
+not inflate KL. Actor and critic gradients are clipped separately. The
+critic uses squared error unless --value-clip is set.
 
-Training courses are skills mode's, built by parkour.train's own code exactly as for runs/combined-distill
-(``--skills basic,advanced,extra --ice-prob 0.3 --obstacle-prob 0.3 --pool-size 1024 --curriculum uniform``,
-jumps 5-12, turn probability 0.25, seed 0, family 0) and exclude the same held-out courses: the skills-mode test
-and validation sets and the held-out neo sets (``neo_assist.held_neo_hashes``; with the extra levels the slime and
-posts sets too, ``parkour.slime.held_slime_hashes``). The pool is refreshed as parkour.train does
-(12.5% every 20 updates); a decision running on a replaced course ends there like a time limit.
+Training uses the same held-out exclusions as the combined policy.
+Validation ranks checkpoints by the unweighted mean over basic, ice,
+advanced and extra courses. Exact completion fractions break rounding
+ties. Equal scores keep the earlier checkpoint. Use --test-once to score
+best.pt at completion. The test command guards against repeated tests
+and changed experts unless --force is given.
 
-Validation, which chooses best.pt, is the measurement's (scripts/gate_headroom.py) whatever the training flags
-(``--skills``, ``--stall-ticks``): ``parkour.train.skill_sets("validation", 100, 10, ("basic", "advanced",
-"extra"), ice=True)``, stall 200, at most 4000 ticks, compact ice, batches of 600 courses per group and part, the
-first episode on every course; per-group success and the mean over the four groups (``parkour.train.group_scores``
-/ ``macro_score``), the completion counts per group, and the share of decisions and ticks of every slot per group.
-``--val-per-level`` and ``--val-stall-ticks`` exist for smoke runs; summary.json's "validation" records the spec
-and whether it is the measurement's ("as_measurement"). best.pt is the highest four-group validation mean, compared
-exactly from the completion counts (the float means of two equal means can differ in their last bit), so a tie
-keeps the earlier checkpoint. runs/NAME gets config.json, train_log.csv, eval_val_log.csv, summary.json (best;
-last_eval; completed; the validation spec; for a fine-tune from ``--init-from``, "init_validation", the stored
-validation of the gate it started from, and "keep", the 20:20 rule: kept only if its best mean is at least that
-one on the same validation) and checkpoints/best.pt, latest.pt and updates_XXXXX.pt (``--save-at``).
-
-The test sets are played only with ``--test-once`` (off by default), once, after training, with best.pt
-(test_eval.json, summary.json "test_eval" and best.test_success), or with ``eval --split test`` on a run's
-checkpoint, which refuses a run that has been tested (its test_eval.json or summary.json "test_eval") or experts
-swapped into a gate's slots unless ``--force``, and records the test in the run the same way. ``eval`` writes its
-result next to a run's checkpoint (runs/NAME/eval_<split>_it<iteration>[_fixed_<slot>][_swapped].json; the gate's
-test: runs/NAME/test_eval.json) and to ``--out``, and never replaces a file without ``--force``.
-
-On CUDA, ``train`` and ``eval`` keep the user's GPU rule themselves: above ``--thermal-hot`` (65) degrees their
-loops wait until the GPU is below ``--thermal-cool`` (58) (``ThermalGuard``: nvidia-smi read by a thread every 2
-s), whether or not the running scripts/gpu_watchdog.py already lists parkour.gate.
+On CUDA, ThermalGuard samples nvidia-smi every two seconds. Training and
+evaluation pause above 65 °C and resume below 58 °C by default.
 """
 from __future__ import annotations
 
@@ -265,7 +199,7 @@ def gpu_temperature() -> float | None:
 
 
 class ThermalGuard:
-    """The user's GPU rule (AGENTS.md: GPU work pauses above 65 C) inside this module's own loops.
+    """Pause training and evaluation above the GPU temperature limit.
 
     A thread reads the temperature every ``every`` seconds; above ``hot`` it raises the heat flag, below ``cool``
     it lowers it (the watchdog's hysteresis). ``wait``, called by the rollout and evaluation loops every tick,
@@ -343,7 +277,7 @@ def thermal_guard(device, hot: float, cool: float):
 # Features ------------------------------------------------------------------------------------------------------
 
 def platform_tags(course: C.Course) -> list[set]:
-    """The block kinds (other than stone) that apply to each platform, by the rules of the module docstring."""
+    """Tag non-stone platforms. A ladder tags its destination, one cell along its heading."""
     p = np.asarray(course.platforms, dtype=np.int64).reshape(-1, 5)
     tags = [set() for _ in range(len(p))]
     for k in course.ice:
@@ -620,9 +554,10 @@ def same_validation(a: dict | None, b: dict | None) -> bool:
 
 
 def keep_rule(best: dict, init_validation: dict | None, spec: dict) -> dict | None:
-    """The 20:20 rule for a fine-tune after a swap: kept only if its best validation mean is at least that of the
-    gate it started from, on the same validation (compared exactly from the completion counts; on the means
-    rounded to 9 decimals if either has none). None for a run that does not start from a gate."""
+    """Keep a fine-tuned gate if it matches or improves the original on the same validation set.
+
+    Compare exact completion fractions, falling back to nine decimal places
+    if counts are missing. A fresh run has no reference gate."""
     if init_validation is None:
         return None
     if init_validation.get("success") is None:
@@ -1147,7 +1082,7 @@ def _train(cfg: GateConfig) -> Path:
             (out / "summary.json").write_text(json.dumps(summary(it, False), indent=1))
     log_f.close()
     final = summary(cfg.iterations - 1, True)
-    if cfg.test_once:  # once, with best.pt, after training (the main session decides when)
+    if cfg.test_once:  # Evaluate best.pt once after training.
         tested, ck = load_gate(out / "checkpoints" / "best.pt", dev)
         test_sets = T.skill_sets("test", cfg.eval_per_level, EVAL_JUMPS, VALIDATION_GROUPS, ice=True)
         ev = validate(tested, experts, test_sets, dev, cfg.eval_batch_size, cfg.val_stall_ticks)

@@ -466,11 +466,11 @@ NEW_POST_SHAPES = ("iron_bars",)  # (opt-in, posts_study) narrow posts no level 
 
 
 def posts_study(device):
-    """The iron-bars posts (opt-in, HANDOFF.md section 3, 1 Nov): the post candidates of ``shape_specs`` for
-    ``NEW_POST_SHAPES`` and their fixed exit, studied as the shaped blocks are; members by the shaped-block level's
-    rule (some landing, exit forgiveness at least 0.05), lateral offsets mirrored. Writes
-    configs/jump_feasibility_posts.json and configs/jump_levels_posts.json (``parkour.slime.post_kinds``); the
-    other levels and files are not touched."""
+    """Evaluate iron-bar landings and their fixed exit using the shaped-block criteria.
+
+    Keep candidates with a successful landing and exit forgiveness of at least
+    0.05. Mirror lateral offsets and write only jump_feasibility_posts.json
+    and jump_levels_posts.json under configs/."""
     t0 = time.time()
     specs = [JumpSpec(g, dy, lat, (1, 1), block=b) for b in NEW_POST_SHAPES for g in (1, 2, 3)
              for dy in ((-2, -1, 0) if shape_geometry(b)[0] > 1 else (-1, 0)) for lat in (0, 1)]

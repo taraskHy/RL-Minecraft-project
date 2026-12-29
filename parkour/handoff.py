@@ -1,17 +1,10 @@
-"""The generated part of HANDOFF.md: repository state, final policy, runs, games, unindexed data.
+"""Maintain the run and game tables in HANDOFF.md using only the standard library.
 
-    python -m parkour.handoff            # rewrite the block between the markers in HANDOFF.md
-    python -m parkour.handoff --check    # say what is out of date; exit 1 if anything is
+    python -m parkour.handoff            # refresh the marked block
+    python -m parkour.handoff --check    # exit 1 for stale data or later commits
 
-Standard library only, so it runs on the training PC and in any sandbox without
-torch. Only the text between the two markers is rewritten; the rest of HANDOFF.md
-is written by hand. `python -m parkour.report` calls update() after it refreshes
-results/.
-
-The block has two parts. The repository part (commit, document dates) changes
-with every commit, including the one that carries the block, so --check does not
-compare it; it lists the commits made since HANDOFF.md last changed instead. The
-data part is built only from files under results/ and must match exactly.
+Only the result tables must match exactly. The Git summary describes the
+revision before committing the snapshot. The report also calls update().
 """
 from __future__ import annotations
 
@@ -31,7 +24,7 @@ RESULTS = ROOT / "results"
 BEGIN = "<!-- BEGIN AUTO-SNAPSHOT: written by `python -m parkour.handoff`; edits inside are overwritten -->"
 DATA = "<!-- snapshot data: compared by `python -m parkour.handoff --check` -->"
 END = "<!-- END AUTO-SNAPSHOT -->"
-DOCS = ["AGENTS.md", "HANDOFF.md", "TEAM_STATUS.md", "README.md", "docs/design.md", "docs/report_draft.md",
+DOCS = ["HANDOFF.md", "TEAM_STATUS.md", "README.md", "docs/design.md", "docs/report_draft.md",
         "results/README.md", "results/DATA.md"]
 DATE = "--date=format:%Y-%m-%d %H:%M"  # the author's own clock (Israel time on the training PC)
 

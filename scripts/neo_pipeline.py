@@ -1,32 +1,17 @@
-"""A learned neo, round after round, for the PC: DAgger with the assist's search as the expert.
+"""Fine-tune a neo policy with planner labels from its own arrival states.
 
     python scripts/neo_pipeline.py --start runs/advanced-g995/checkpoints/best.pt --name neo995 [--rounds 3]
-    python scripts/neo_pipeline.py ... --dry-run      (print the commands only)
 
-Every round r:
-  1. parkour.neo_dagger plays training neo courses (never held-out ones) with
-     the current checkpoint, records the states in which the bot really
-     arrives on neo takeoffs, and searches landings from them (``--expert
-     assist``, search prior 0.5, training courses drawn with seed r);
-  2. parkour.train fine-tunes the current checkpoint with the pairs of every
-     round so far as behaviour cloning (neo-dagger3's settings on the
-     discount-0.995 policy: levels 0-8, obstacles on 30% of jumps, stall
-     penalty 5, bc 0.3, wide neos, learning rate 3e-4), with the
-     standing-start demonstrations too when ``runs/neo_demos_train.json``
-     exists (as neo-dagger3);
-  3. parkour.neo_assist --off scores the round's ``best.pt`` on the 218
-     validation neo courses (family 2), as the starting checkpoint was.
-The next round starts from the round's checkpoint when it completed more
-validation neo courses than the current one; otherwise the pipeline stops.
-Test families are never used here; report the chosen checkpoint on them once
-(``parkour.neo_assist --off --family 1``, ``parkour.jumpeval --advanced``).
+Each round collects labels on training courses with --expert assist and
+--prior 0.5, then uses all rounds' pairs for PPO with behaviour cloning.
+Standing-start demonstrations are included if runs/neo_demos_train.json
+exists. Continue only if best.pt improves on the 218 validation courses
+(family 2). Scores go to runs/{name}_validation.jsonl. Evaluate the final
+choice separately on family 1 and with parkour.jumpeval --advanced.
 
-``--gaming`` adds the training flags of HANDOFF section 6 (75% of GPU memory,
-GPU busy 90% of the time, 8 CPU threads); run scripts/gpu_watchdog.py too.
-Scores go to runs/{name}_validation.jsonl, one line per checkpoint.
-``--smoke`` shrinks every step to seconds (a CPU check that the chain runs);
-its runs land in runs/ like real ones, so move them away before
-``parkour.report`` (which archives every run there into results/runs/).
+--dry-run prints commands. --smoke uses small CPU runs under runs/.
+Keep smoke runs separate from report inputs. --gaming limits GPU use
+and CPU threads. Run scripts/gpu_watchdog.py for thermal protection.
 """
 import argparse
 import json
@@ -68,7 +53,7 @@ def main():
     ap.add_argument("--name", required=True, help="prefix of the runs and pair files")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--iterations", type=int, default=500, help="training iterations per round")
-    ap.add_argument("--gaming", action="store_true", help="the GPU settings for when the user plays (HANDOFF section 6)")
+    ap.add_argument("--gaming", action="store_true", help="limit GPU memory to 75%, GPU duty to 90% and CPU threads to 8")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--smoke", action="store_true", help="tiny settings: checks that the chain runs (CPU)")
     a = ap.parse_args()

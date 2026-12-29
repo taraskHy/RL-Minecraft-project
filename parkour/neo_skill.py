@@ -1,45 +1,23 @@
-"""The neo skill: a second network that plays only a neo's block (opt-in; HANDOFF.md section 3, rules of 31 Oct).
+"""Train a specialist on the jumps surrounding a neo.
 
     python -m parkour.neo_skill bank --out runs/neo_skill_bank.pt
-    run.cmd train --run neo-skill-dev --init-from runs/neo-dagger4/checkpoints/updates_00250.pt --segments runs/neo_skill_bank.pt
+    python -m parkour.train --run neo-skill-dev --init-from runs/neo-dagger4/checkpoints/updates_00250.pt --segments runs/neo_skill_bank.pt
     python -m parkour.neo_assist --off --set single --family 40 --skill runs/neo-skill-dev/checkpoints/updates_00100.pt
 
-The final policy runs ordinary courses at 98% but never passes a neo, and the
-best network that does (``neo-dagger4``) passes about half of the neos it
-reaches, and also fails the jumps onto the neo's 1x1 takeoff and off its 1x1
-target more often than other jumps. The neo skill takes the whole block: in
-the neo-skill mode (``neo_assist --off --skill``) the final policy plays
-until it first stands on the platform before a neo's takeoff (k-1; from the
-start when k is 0 or 1), the skill plays from there until it first stands
-on the platform after the neo's target (k+2, or the goal), then the final
-policy plays on (``neo_assist.skill_cps``). The switch is the course list's
-neo detector (``neo_dagger.neo_takeoffs``), a fixed gate; no search runs.
+For takeoff k, the specialist controls the bot from platform k-1 through
+k+2, clipped to the course boundaries. The final policy handles the rest.
+The detector in neo_dagger supplies the switch points without search.
 
-Training (``train.py --segments BANK``) is PPO on the block alone:
-``SegmentEnv`` starts every episode in the exact state in which the final
-policy (deterministic) first stood on k-1 of a training single-neo course,
-the held-out sets' own generator (``neo_assist.single_neo_courses``) on
-families 60-69, none equal to a course of the held-out neo sets
-(``neo_assist.held_neo_hashes``). The bank (``bank``) holds those states, from the simulator's start
-and after the bots' 10 settle ticks. An episode succeeds when the bot stands
-on k, then on k+1, then reaches k+2 (or the goal): the course's goal reward
-there, so the value of the block is what the skill learns. Skipping k or k+1
-(``block_rule``) ends the episode as a fall: the strict metric counts a neo
-only if the bot stood on its takeoff and then on its target. Falls, stalls
-and the other rewards are the environment's. The course's level is its neo
-type (0-31, ``neo_assist.single_neo_types``), so the training log shows
-each type's success, and ``TypeSampler`` draws the types that fail more
-often more often.
+SegmentEnv starts from recorded arrivals of the deterministic final policy,
+including simulator starts and bot starts after ten settling ticks. The
+bank excludes held-out courses. Landing on k and k+1 in order is mandatory.
+Skipping either counts as a fall. Reaching the end of the segment earns the
+goal reward. TypeSampler draws difficult layouts more often.
 
-Two neos (opt-in, HANDOFF.md section 3, 1 Nov): with two neos at most
-three jumps apart the switch's checkpoints are one run, from the platform
-before the first takeoff to the one after the second neo's target
-(``merged_block``), and so is the training episode. ``bank --two`` builds a
-bank of two-neo courses (``two_training_courses``: the two-neo sets'
-generator on families 70-79), each row with its second takeoff ``k2``, which
-``block_rule`` also requires to be stood on, and its target; a course's
-type is ``two_type`` (32-127). ``mix`` interleaves banks, so a run can
-train on single and two-neo blocks together.
+Single-neo training uses families 60–69 and type IDs 0–31. With bank --two,
+takeoffs up to three jumps apart share a segment. Both pairs of landings
+are mandatory. Two-neo training uses families 70–79 and IDs 32–127.
+The mix command interleaves the two banks.
 """
 from __future__ import annotations
 
@@ -67,7 +45,7 @@ from .paths import ROOT
 from .train import course_hash
 
 TRAIN_FAMILIES = tuple(range(60, 70))  # the bank's single-neo courses; nothing else uses these families
-TWO_TRAIN_FAMILIES = tuple(range(70, 80))  # two-neo training courses (HANDOFF.md section 3, 1 Nov); nothing else uses them
+TWO_TRAIN_FAMILIES = tuple(range(70, 80))  # reserved for two-neo training
 HELD_FAMILIES = (SINGLE_VALIDATION_FAMILY, SINGLE_TEST_FAMILY, SINGLE_FRESH_TEST_FAMILY, SINGLE_FRESH_TEST_FAMILY_2,
                  SINGLE_FRESH_TEST_FAMILY_3, SINGLE_FRESH_TEST_FAMILY_4, TWO_VALIDATION_FAMILY, TWO_TEST_FAMILY)
 SETTLES = (0, 10)  # the simulator's start, and the bots' (parkour.live.SETTLE_TICKS)
@@ -347,7 +325,7 @@ def mix_banks(paths: list[Path], out: Path) -> dict:
 
 class JumpReadout:
     """A skill whose deterministic jump reads "jump" when the jump head's probability is above ``t`` (argmax: t 0.5;
-    the other heads stay argmax), for a policy that jumps at a random tick in training (HANDOFF.md, 31 Oct, 11:43)."""
+    the other heads stay argmax), for a policy that jumps at a random tick in training."""
 
     def __init__(self, model, t: float):
         self.model, self.t, self.obs_dim = model, t, model.obs_dim
@@ -553,7 +531,7 @@ def dagger_pairs(skill_path: Path, bank_path: Path, out: Path, types=(16, 17, 18
                  exits: bool = False, skip: int = 0, slime: bool = False, starts: bool = False,
                  water: bool = False, water_every: int = 0) -> dict:
     """(observation, action) pairs from the neo planner's landings, simplified, at the skill's own takeoff states
-    (``takeoff_states``) on the bank's courses of ``types`` (HANDOFF.md, 31 Oct, 11:46): ``train.py --bc-pairs``.
+    (``takeoff_states``) on the bank's courses of ``types``: ``train.py --bc-pairs``.
     With ``slime`` (a slime bank: the takeoff k is the platform before the pad), a state on the takeoff or in the
     air is searched through the bounce, to the pad's exit (k + 2) after standing on the pad, and a first contact
     on the pad to the exit, all with the planner's bounce horizon (``neo_assist.BOUNCE_PLAN_HORIZON``). With

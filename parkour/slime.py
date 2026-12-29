@@ -1,20 +1,12 @@
-"""Slime-heavy and post-heavy course sets (opt-in; HANDOFF.md section 3, 1 Nov).
+"""Generate held-out courses for slime bounces and narrow posts.
 
-The final policy lands 39.9% of the 41 single slime-bounce kinds and never 22 of them (``parkour.jumpeval --extra``,
-``results/extra/jump_eval_final_policy.json``): an exit one block above the pad it makes, two or three it does
-not. Its observation does not tell a slime pad from stone. These sets put many slime bounces, or many narrow
-posts (fence and wall posts, iron bars, end rods) mixed with slime, in one course:
+Slime courses (validation 55, test 56) have four pad and exit pairs
+among eight jump specs, giving 12 jumps. The plan cycles through 41
+bounce types and eight position patterns. Post courses (57, 58) use four
+narrow posts and two bounces, giving 14 jumps.
 
-  slime  ``slime_courses``: 8 jump specs, 4 of them slime bounces (a pad and its exit: two jumps each), so 12
-         jumps and 13 platforms; course i's bounces are the kinds (4i + j) mod 41, at the spec positions
-         ``SLIME_PATTERNS[i mod 8]``; the other jumps of levels 0-5. Families 55 (validation) and 56 (test).
-  posts  ``posts_courses``: 8 jump specs, 4 of them a narrow post (a post and its exit: two jumps each; the
-         post kinds of the shaped-block level and the iron-bars kinds, ``post_kinds``) and 2 slime bounces, so
-         14 jumps and 15 platforms; families 57 (validation) and 58 (test).
-
-Each set is drawn like the single-neo sets: one random stream ``[2026, family, 6]`` in course order (the first
-courses of a longer set are the same courses), a course drawn again until its special jumps are where the plan
-puts them (``fixed_ok``).
+Each set uses a single [2026, family, 6] stream. Rejection sampling keeps
+the planned jumps in place and preserves prefixes across set sizes.
 """
 from __future__ import annotations
 

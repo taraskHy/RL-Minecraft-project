@@ -1,12 +1,11 @@
-"""Level 5 on 2,000 courses each: family 46 (obstacles on half the jumps) and family 47 (none).
+"""Compare policies on 2,000 level-5 validation courses per family.
 
     python scripts/level5_sets.py NAME=CHECKPOINT [NAME=CHECKPOINT ...] [--out results/level5_control.json]
 
-The validation-only sets of the 30 Oct level-5 rule (HANDOFF section 3, "Level 5, a closer look"):
-level-5 courses of 10 jumps from seed family 46 (obstacle_prob 0.5) and 47 (no obstacles), generated as
-``train.held_out_courses`` generates its levels; simulator, deterministic first episode, stall 200, on
-CUDA when available. Prints and writes the number completed of each set, and each course's outcome for
-paired comparisons. results/level5_closer_look.json has the final policy's 1,704 and 1,831.
+Family 46 uses a 0.5 obstacle probability and family 47 uses none.
+Score the first deterministic episode on each ten-jump course with a
+200-tick stall limit. Save counts and individual outcomes for paired
+comparisons. The reference counts are 1,704 and 1,831.
 """
 import argparse
 import json

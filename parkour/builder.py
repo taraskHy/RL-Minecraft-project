@@ -1,45 +1,35 @@
-"""Course builder: a course built by hand in the game becomes a course the bots play (HANDOFF.md section 3, 1 Nov).
+"""Convert a hand-built Minecraft course into simulator coordinates.
 
-    python -m parkour.builder --viewer YourMinecraftName     the local server, the builder bot, the networks
-    python -m parkour.builder --serve                        the converter alone (JSON lines; the bot starts it)
+    python -m parkour.builder --viewer YourMinecraftName
+    python -m parkour.builder --serve    # JSON-lines converter only
 
-Ethan joins the local server (``parkour.server``, 127.0.0.1:25570, Minecraft Java 1.21.4) and types ``!build``:
-the bot gives him creative mode and a kit of only the blocks the simulator models (``KIT``). He builds a course,
-stands on its first block and types ``!start``, on its last and types ``!goal``, then ``!run``. Without chat (turned
-off in the game or by the account) the panel's buttons beside the spawn give the same commands
-(``bridge/builder_panel.js``), and marker blocks mark the course (``MARKERS``: a gold block the start, a diamond
-block the goal, emerald blocks platforms the route must pass; stone to the simulator). The builder bot
-(``bridge/builder_bot.js``) scans every block around the build with ``bot.blockAt`` and sends them here;
-``scan_to_course`` refuses blocks the simulator does not model, naming each one and where it is, and otherwise
-returns the course: platforms in route order, obstacle cells, ice, slime, shaped platforms and ladders, in course
-grid coordinates, with the world position of grid cell (0, 0, 0). The bot plays it with the final policy and the
-neo skill on each neo's block (``neo_assist.skill_cps``), with the learned router choosing the platforms (no course
-list; only courses without shaped blocks, which the route planner does not see) or with the course list, and says
-in chat how it went while Ethan spectates.
+Join 127.0.0.1:25570 in Minecraft Java 1.21.4. Use !build for creative mode
+and the supported block kit. Stand on the first and last platforms to
+mark them with !start and !goal, then use !run. The spawn panel works
+without chat. Gold marks the start, diamond the goal and emerald a required
+platform. The simulator treats these markers as stone.
 
-What a build may hold, as in the generated courses:
+The bot sends scanned blocks to scan_to_course, which reports unsupported
+blocks and their coordinates. Scans follow connected blocks within 12
+horizontal and 24 vertical blocks of one another. A build touching the
+scan boundary is too large. Command blocks count as stone. Buttons and
+signs have no collision.
 
-- Platforms: rectangles one block thick with two blocks of air above them, of stone, ice, slime or one shaped
-  block (``configs/block_shapes.json``: slabs, stairs, trapdoors, carpets, fence and wall posts, iron bars, end
-  rods, ...), at least one block of air apart. A shaped block may stand on another block; a full block on another
-  full block is a wall, unless a ladder beside it makes it a ladder climb's target.
-- Obstacles (walls, neo walls, head-hitter roofs): stone cells that are not platforms, and platforms that are
-  not on the route from the start to the goal.
-- Ladders, on the face of a stone wall.
+Use single-layer rectangular platforms with two air blocks above and at
+least one air block between platforms. Stone, ice, slime, individual shaped
+blocks and ladders on stone walls are supported. Stacked full blocks form
+walls unless a ladder makes the top a landing. Unused platforms and walls
+become obstacles.
 
-The build: the blocks linked to the start's block, each within ``REACH`` (12 blocks across, as far as the bot sees
-around it, and 24 up or down) of another; anything farther is no part of it and is left out, so the bot scans a box
-wide enough for any build, and a
-build that reaches the box's faces is too large. Command blocks count as stone, buttons and signs as air (they have
-no collision), so the spawn pad and the builder's panel beside it are walls of a build near them, as the bot sees
-them.
+The longest reachable chain to the goal wins. Ties favor fewer turns,
+then shorter jumps. The 64 x 32 x 64 grid allows 16 platforms and 256
+obstacle cells, two cells of clearance at the sides and top, the lowest
+platform on row 3 and no blocks below row 1. The converter returns the
+world origin of the grid with the course.
 
-The route: the start's platform, then the longest chain of platforms (each a jump, ``_reach``, from the last) that
-ends on the goal's; ties go to the chain that turns least, then to the shorter jumps. At most 16 platforms
-(``courses.MAX_PLATFORMS``) and 256 obstacle cells (``env.MAX_EXTRA``), inside the 64 x 32 x 64 grid with two
-blocks to spare on every side but below, where the lowest platform is on row 3 (``FLOOR``, as in a generated
-course) and the lowest block on row 1 or higher. The learned router plays only routes of jumps it offers
-(``router_why``).
+The final policy handles ordinary jumps and the neo skill handles wall
+jumps. Use the course list for shaped platforms or routes outside the
+learned router's candidates.
 """
 from __future__ import annotations
 
