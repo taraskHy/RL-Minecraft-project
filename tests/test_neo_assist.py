@@ -677,7 +677,7 @@ def search_4762c22(pool, rules, arrivals, device, cfg, seed, prior=None, horizon
     gen = torch.Generator(device=device).manual_seed(seed)
     A, S, T = len(arrivals), cfg.samples, horizon
     steps = torch.tensor(NA.YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
-    init = NA._state_rows(arrivals, device)
+    init = NA.state_of(arrivals, device)
     course = torch.tensor([a["course"] for a in arrivals], device=device)
     target = torch.tensor([a.get("target", a["cp"] + 1) for a in arrivals], device=device)
     tops = torch.stack([pool.top[a["course"], a["cp"]:a.get("target", a["cp"] + 1) + 1].min() for a in arrivals])

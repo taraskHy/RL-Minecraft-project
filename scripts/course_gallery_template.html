@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Course gallery: pick what to record</title>
+<style>
+/* A grid of course cards (photos from three angles in real Minecraft, the facts, a pick box) over a sticky bar that
+   turns the picks into a picks.txt and the command that records them. Written by parkour/mc_replay.py --photos. */
+:root {
+  --bg: #f1f3f2; --panel: #ffffff; --fg: #1b2420; --muted: #5d6a64; --line: #d9dfdc;
+  --accent: #2f7d3a; --accent-ink: #fff; --pick: #e9f5ea; --warn: #9a6a00;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --body: system-ui, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111614; --panel: #1a211e; --fg: #e4ebe7; --muted: #98a59f; --line: #2b3531; --accent: #6cc477;
+          --accent-ink: #0c1a0e; --pick: #1f3324; --warn: #e2b44f; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--body); }
+header { padding: 20px 24px 8px; max-width: 1600px; margin: 0 auto; }
+h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -0.01em; }
+.sub { margin: 0; color: var(--muted); max-width: 90ch; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 24px; max-width: 1600px; margin: 0 auto; }
+.chip { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 999px;
+        padding: 4px 12px; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.chip .n { opacity: 0.7; margin-left: 4px; font-variant-numeric: tabular-nums; }
+select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+.spacer { flex: 1; }
+main { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; padding: 8px 24px 120px;
+       max-width: 1600px; margin: 0 auto; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: grid; }
+.card.picked { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; background: var(--pick); }
+.shot { position: relative; aspect-ratio: 16 / 9; background: #0003; cursor: zoom-in; }
+.shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shot .missing { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+.angle { position: absolute; left: 8px; bottom: 8px; background: #000a; color: #fff; font-size: 12px; padding: 2px 8px; border-radius: 4px; }
+.thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; background: var(--line); }
+.thumbs img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; cursor: pointer; opacity: 0.65; }
+.thumbs img.on, .thumbs img:hover { opacity: 1; }
+.info { padding: 10px 12px 12px; display: grid; gap: 6px; }
+.row { display: flex; gap: 8px; align-items: baseline; }
+.title { font-weight: 600; font-size: 15px; flex: 1; }
+.num { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.badge { font-size: 12px; border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; color: var(--muted); }
+.badge.kind { color: var(--fg); font-weight: 600; }
+.badge.router { color: var(--accent); border-color: var(--accent); }
+.badge.skill { color: var(--warn); border-color: var(--warn); }
+.facts { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+label.pick { display: flex; gap: 8px; align-items: center; cursor: pointer; font-weight: 600; user-select: none; }
+label.pick input { width: 18px; height: 18px; accent-color: var(--accent); }
+footer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line);
+         padding: 10px 24px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+footer code { font-family: var(--mono); font-size: 12.5px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+              padding: 4px 8px; overflow-x: auto; white-space: nowrap; max-width: 100%; }
+button.act { font: inherit; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); border-radius: 6px;
+             padding: 5px 12px; cursor: pointer; font-weight: 600; }
+button.act.ghost { background: transparent; color: var(--accent); }
+button.act:disabled { opacity: 0.4; cursor: default; }
+.lightbox { position: fixed; inset: 0; background: #000d; display: none; place-items: center; z-index: 10; cursor: zoom-out; }
+.lightbox.open { display: grid; }
+.lightbox img { max-width: 96vw; max-height: 92vh; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Course gallery</h1>
+  <p class="sub">Every completed course from the real-Minecraft recordings, photographed in the game from three angles. The red
+    dots are the path the bot took. Tick the courses you want filmed, then download <b>picks.txt</b> and run the command at the
+    bottom. Your picks are kept in this browser.</p>
+</header>
+<div class="controls" id="controls"></div>
+<main id="grid"></main>
+<footer>
+  <b id="count">0 picked</b>
+  <button class="act" id="download" disabled>Download picks.txt</button>
+  <button class="act ghost" id="clear" disabled>Clear picks</button>
+  <code id="cmd">run.cmd replay %USERPROFILE%\Downloads\picks.txt --viewer TaraskHy --record runs\picked-videos</code>
+  <button class="act ghost" id="copy">Copy command</button>
+</footer>
+<div class="lightbox" id="lightbox"><img alt=""></div>
+<script>
+const CARDS = __CARDS__
+const ANGLES = __ANGLES__
+const KEY = 'course-gallery-picks'
+const picked = new Set(JSON.parse(localStorage.getItem(KEY) || '[]'))
+const id = c => `${c.run}\t${c.index}`
+let kind = 'All'
+let order = 'order'
+
+function save () { localStorage.setItem(KEY, JSON.stringify([...picked])) }
+
+function controls () {
+  const counts = {}
+  for (const c of CARDS) counts[c.kind] = (counts[c.kind] || 0) + 1
+  const el = document.getElementById('controls')
+  el.innerHTML = ''
+  for (const k of ['All', ...Object.keys(counts), 'Picked']) {
+    const b = document.createElement('button')
+    b.className = 'chip'
+    b.setAttribute('aria-pressed', String(k === kind))
+    const n = k === 'All' ? CARDS.length : k === 'Picked' ? CARDS.filter(c => picked.has(id(c))).length : counts[k]
+    b.innerHTML = `${k}<span class="n">${n}</span>`
+    b.onclick = () => { kind = k; controls(); render() }
+    el.appendChild(b)
+  }
+  const sp = document.createElement('span'); sp.className = 'spacer'; el.appendChild(sp)
+  const sel = document.createElement('select')
+  sel.innerHTML = '<option value="order">Sort: as listed</option><option value="choices">Most router choices</option>' +
+    '<option value="long">Longest run</option><option value="jumps">Most jumps</option><option value="level">Hardest level</option>'
+  sel.value = order
+  sel.onchange = () => { order = sel.value; render() }
+  el.appendChild(sel)
+}
+
+function card (c) {
+  const el = document.createElement('article')
+  el.className = 'card' + (picked.has(id(c)) ? ' picked' : '')
+  const shot = document.createElement('div'); shot.className = 'shot'
+  const big = document.createElement('img'); big.loading = 'lazy'; big.alt = `${c.label}, ${ANGLES[0]}`; big.src = c.imgs[0]
+  const tag = document.createElement('span'); tag.className = 'angle'; tag.textContent = ANGLES[0]
+  big.onerror = () => { shot.innerHTML = '<div class="missing">no photo yet</div>' }
+  shot.append(big, tag)
+  shot.onclick = () => { const lb = document.getElementById('lightbox'); lb.querySelector('img').src = big.src; lb.classList.add('open') }
+  const thumbs = document.createElement('div'); thumbs.className = 'thumbs'
+  c.imgs.forEach((src, k) => {
+    const t = document.createElement('img'); t.loading = 'lazy'; t.src = src; t.alt = ANGLES[k]; t.title = ANGLES[k]
+    if (k === 0) t.classList.add('on')
+    t.onmouseenter = t.onclick = () => {
+      big.src = src; tag.textContent = ANGLES[k]
+      thumbs.querySelectorAll('img').forEach(x => x.classList.toggle('on', x === t))
+    }
+    t.onerror = () => { t.style.visibility = 'hidden' }
+    thumbs.appendChild(t)
+  })
+  const info = document.createElement('div'); info.className = 'info'
+  const badges = [`<span class="badge kind">${c.kind}</span>`, `<span class="badge">level ${c.level}</span>`]
+  if (c.router) badges.push(`<span class="badge router">route network${c.choices ? ` · ${c.choices} real choice${c.choices === 1 ? '' : 's'}` : ''}</span>`)
+  if (c.skill) badges.push(`<span class="badge skill">${c.skill}</span>`)
+  info.innerHTML = `<div class="row"><span class="title">${c.label}</span><span class="num">#${c.n}</span></div>` +
+    `<div class="badges">${badges.join('')}</div>` +
+    `<div class="facts">${c.jumps} jumps · goal in ${c.seconds.toFixed(2)} s · ${c.run} #${c.index}</div>`
+  const lab = document.createElement('label'); lab.className = 'pick'
+  const box = document.createElement('input'); box.type = 'checkbox'; box.checked = picked.has(id(c))
+  box.onchange = () => {
+    if (box.checked) picked.add(id(c)); else picked.delete(id(c))
+    el.classList.toggle('picked', box.checked); save(); footer(); controls()
+  }
+  lab.append(box, document.createTextNode('Record this one'))
+  info.appendChild(lab)
+  el.append(shot, thumbs, info)
+  return el
+}
+
+function render () {
+  let list = CARDS.filter(c => kind === 'All' || (kind === 'Picked' ? picked.has(id(c)) : c.kind === kind))
+  const by = { choices: c => -c.choices, long: c => -c.seconds, jumps: c => -c.jumps, level: c => -c.level, order: c => c.n }[order]
+  list = list.slice().sort((a, b) => by(a) - by(b) || a.n - b.n)
+  const grid = document.getElementById('grid')
+  grid.innerHTML = ''
+  for (const c of list) grid.appendChild(card(c))
+}
+
+function footer () {
+  const n = CARDS.filter(c => picked.has(id(c))).length
+  document.getElementById('count').textContent = `${n} picked`
+  document.getElementById('download').disabled = !n
+  document.getElementById('clear').disabled = !n
+}
+
+document.getElementById('download').onclick = () => {
+  const lines = CARDS.filter(c => picked.has(id(c))).map(c => `${c.run}\t${c.index}\t${c.kind}`)
+  const blob = new Blob(['# picks from the course gallery: RUN, INDEX, KIND\n' + lines.join('\n') + '\n'], { type: 'text/plain' })
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'picks.txt'; a.click()
+}
+document.getElementById('clear').onclick = () => { picked.clear(); save(); footer(); controls(); render() }
+document.getElementById('copy').onclick = () => navigator.clipboard.writeText(document.getElementById('cmd').textContent)
+document.getElementById('lightbox').onclick = e => e.currentTarget.classList.remove('open')
+controls(); render(); footer()
+</script>
+</body>
+</html>

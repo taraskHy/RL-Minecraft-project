@@ -3,15 +3,9 @@
     python -m parkour.handoff            # rewrite the block between the markers in HANDOFF.md
     python -m parkour.handoff --check    # say what is out of date; exit 1 if anything is
 
-Standard library only, so it runs on the training PC and in any sandbox without
-torch. Only the text between the two markers is rewritten; the rest of HANDOFF.md
-is written by hand. `python -m parkour.report` calls update() after it refreshes
-results/.
-
-The block has two parts. The repository part (commit, document dates) changes
-with every commit, including the one that carries the block, so --check does not
-compare it; it lists the commits made since HANDOFF.md last changed instead. The
-data part is built only from files under results/ and must match exactly.
+Standard library only. Only the text between the markers is rewritten (``parkour.report`` calls update()).
+--check compares only the data part (built from results/); for the repository part it lists the commits since
+HANDOFF.md last changed.
 """
 from __future__ import annotations
 

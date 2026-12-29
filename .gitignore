@@ -9,3 +9,11 @@ node_modules/
 .idea/
 .vscode/
 results/neo/*.lock
+
+# The course builder (build a course by hand on the local server) stays on the
+# training PC only; see README.md "Local-only tools".
+parkour/builder.py
+parkour/build_session.py
+bridge/builder_bot.js
+bridge/builder_panel.js
+tests/test_builder.py

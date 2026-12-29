@@ -3,30 +3,13 @@
     python scripts/neo_pipeline.py --start runs/advanced-g995/checkpoints/best.pt --name neo995 [--rounds 3]
     python scripts/neo_pipeline.py ... --dry-run      (print the commands only)
 
-Every round r:
-  1. parkour.neo_dagger plays training neo courses (never held-out ones) with
-     the current checkpoint, records the states in which the bot really
-     arrives on neo takeoffs, and searches landings from them (``--expert
-     assist``, search prior 0.5, training courses drawn with seed r);
-  2. parkour.train fine-tunes the current checkpoint with the pairs of every
-     round so far as behaviour cloning (neo-dagger3's settings on the
-     discount-0.995 policy: levels 0-8, obstacles on 30% of jumps, stall
-     penalty 5, bc 0.3, wide neos, learning rate 3e-4), with the
-     standing-start demonstrations too when ``runs/neo_demos_train.json``
-     exists (as neo-dagger3);
-  3. parkour.neo_assist --off scores the round's ``best.pt`` on the 218
-     validation neo courses (family 2), as the starting checkpoint was.
-The next round starts from the round's checkpoint when it completed more
-validation neo courses than the current one; otherwise the pipeline stops.
-Test families are never used here; report the chosen checkpoint on them once
-(``parkour.neo_assist --off --family 1``, ``parkour.jumpeval --advanced``).
+Each round: parkour.neo_dagger records the bot's real arrival states on training neo takeoffs and searches
+landings from them; parkour.train fine-tunes on every round's pairs by behaviour cloning (neo-dagger3's settings);
+parkour.neo_assist --off scores the result on the validation neo courses (family 2). The next round starts from it
+only if it completed more of them; otherwise the pipeline stops. Test families are never used here.
 
-``--gaming`` adds the training flags of HANDOFF section 6 (75% of GPU memory,
-GPU busy 90% of the time, 8 CPU threads); run scripts/gpu_watchdog.py too.
-Scores go to runs/{name}_validation.jsonl, one line per checkpoint.
-``--smoke`` shrinks every step to seconds (a CPU check that the chain runs);
-its runs land in runs/ like real ones, so move them away before
-``parkour.report`` (which archives every run there into results/runs/).
+``--gaming`` adds the GPU-sharing training flags (HANDOFF section 6). ``--smoke`` shrinks every step to seconds
+(move its runs away before ``parkour.report``). Scores go to runs/{name}_validation.jsonl.
 """
 import argparse
 import json

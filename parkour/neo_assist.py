@@ -5,101 +5,33 @@
     python -m parkour.neo_assist --checkpoint results/final_policy.pt --set official --family 2 --off
     python -m parkour.neo_assist --checkpoint results/final_policy.pt --set single --family 40 --off
 
-The policy plays every course as in ``train.evaluate`` (deterministic, the
-first episode per course). The first time it stands on a neo's takeoff block
-(``neo_dagger.neo_takeoffs``: the line to the next platform passes through a
-wall block), a cross-entropy search from its exact state looks for a
-sequence of the policy's own discrete actions that lands on the neo's target
-without standing on an obstacle or falling: the search of
-``parkour.neo_dagger``, with the simulator as the model. A found sequence
-replaces the policy's actions until it has landed; then the policy plays on.
-With no landing found the policy keeps control, and with ``--retries`` the
-search runs again every ``--retry-every`` ticks while the bot still stands
-on the takeoff (a bot that stopped there can often be planned from the
-standstill; ``--retry-horizon`` gives those plans more ticks, to walk back
-before the jump). With ``--brake T`` the bot first stops on the takeoff
-(``brake_plan``: "back" for up to 6 ticks, then no keys, T ticks in all,
-checked with the physics) and the retry runs as soon as it stands still.
-With ``--approach H`` the search also runs when the bot first stands on the
-platform before a planned takeoff (not planned itself) or before a neo's
-takeoff, for a plan of up to H ticks over both jumps, so the bot reaches
-the takeoff in a state the neo can be made from; without a landing, the
-platform's own takeoff search (``--jumps all``) runs in the same tick. With
-``--jumps advanced`` the search also runs at wide (3 sideways) and run-up
-jumps (momentum, head hitters, ice), with ``--jumps all`` at every jump.
+The policy plays every course as in ``train.evaluate``. The first time it stands on a neo's takeoff (the line to the
+next platform passes through a wall, ``neo_dagger.neo_takeoffs``), a cross-entropy search from its exact state, with
+the simulator as the model, looks for a sequence of the policy's own actions that lands on the neo's target. A found
+sequence replaces the policy's actions until it lands. This measures planning with an exact physics model, not what
+the network learned; the bots use the same planner (``--serve``, bridge/assist.js).
 
-Opt-in levers for the searches of a neo (at its takeoff, before it with
-``--approach``, and its retries; all off at 0): ``--restarts N`` searches
-again from the same state with a new seed when a search lands nothing, up to
-N times; ``--neo-samples`` and ``--neo-iterations`` replace ``--samples`` and
-``--iterations`` there; ``--approach-touch 1`` counts an approach plan only
-if it stands on the neo's takeoff before it lands on the neo's target. They
-act in ``plan_once``, so the bots' planner service uses them too (they need
-``--batch 1``). Rows list them in their config only when they are set.
+Main options (all off by default):
+  --retries, --retry-every, --retry-horizon   search again while the bot still stands on the takeoff
+  --brake T          stop on the takeoff first (``brake_plan``), then retry
+  --approach H       also plan from the platform before a takeoff, over both jumps
+  --jumps            "advanced": also wide and run-up jumps; "all": every jump
+  --restarts, --neo-samples, --neo-iterations, --approach-touch   levers for a neo's searches (need --batch 1)
+  --settle 10, --plan-start 1   start as the bots do (standing on the start block)
+  --corner-limit L   drop landings whose x-then-z and game-order collisions differ by more than L (``corner_gap``)
 
-The searches run after each tick's step, so the first action comes from the
-start state unsearched. The simulator's start is in the air, and the bot
-lands before it can jump; the bots first stand 10 ticks on the start block
-(``parkour.live.SETTLE_TICKS``; ``--settle 10`` starts the same way here),
-and a first action that jumps is then the policy's own. With
-``--plan-start 1`` the searches also run on the start state, before the
-first tick's action (opt-in; from the simulator's own start it changes
-nothing, since the bot is not yet on the ground).
+``neo_done``: the bot stood on each neo's takeoff, then on its target, before any later platform.
 
-The simulator and the bots resolve horizontal collisions x then z
-(prismarine-physics); the game resolves the larger component first. Past a
-wall's corner the two can end more than 0.25 blocks apart: the server then
-logs "moved wrongly", and sends the bot back if its box started the tick
-clear of every block. With ``--corner-limit L`` (opt-in; 0.25 is the
-server's limit) a landing the search found is played again tick by tick in
-both orders (``corner_gap``), and one with a tick more than L apart counts
-as no landing: a neo's search restarts, an ordinary jump brakes and
-retries. It is stricter than the server: it also drops ticks the server only
-logs, and ticks it would not flag at all (the server orders the bot's
-displacement, ``corner_gap`` the tick's velocity); HANDOFF.md section 3.
+Course sets (``--set``; validation family first, then test):
+  official  held-out level 6-8 courses with a neo (families 2, 1)
+  random    ordinary courses where half the jumps are neos (13, 12)
+  mixed     the same with every special kind (``mixed_level``; 15, 14)
+  single    exactly one neo, every type and position equally often (``single_neo_courses``; 40, 41)
+  two       exactly two neos (``two_neo_courses``; 52, 53)
+  slime, posts  the ``parkour.slime`` sets (55, 56; 57, 58)
+  water     two water pieces each (``parkour.water.water_set``; 100, 101)
 
-Every course's record says whether the bot did its neos as neos
-(``neo_done``): it stood on each neo's takeoff before on any later platform,
-then on the neo's target before on any later one, so a jump past the takeoff,
-or a target reached from further on, does not count. Rows count the courses
-completed that way (``completed_neo_done``) next to ``completed``.
-
-This is planning with an exact model of the game's physics. It measures
-what the bot does when it plans its neos, not what the network learned. The
-bots have it too (``parkour.live --assist``: the planner service ``--serve``,
-bridge/assist.js); the offline bot reproduces this module's plans when both
-search on the same device (CUDA's random draws differ from the CPU's).
-
-Course sets (``--set``):
-  official  the held-out level 6-8 courses that contain a neo (family 1:
-            the 210 test courses, family 2: the 218 validation courses).
-  random    courses of ordinary jumps (levels 0-5) in which half of the
-            jumps are neos (the 32 single-neo jump types of levels 6 and 7),
-            10 jumps each, from seed families 12 (test) and 13 (validation),
-            which nothing else uses.
-  mixed     the same with every special kind instead of only neos (single
-            neos, wide and momentum jumps, head hitters, ice run-ups, shaped
-            blocks, slime bounces, ladder climbs; ``mixed_level``), families
-            14 (test) and 15 (validation).
-  single    courses with exactly one neo (``single_neo_courses``): 320 per
-            family, 10 jumps, nine from levels 0-5 and one of the 32
-            single-neo types of levels 6 and 7, every type and every
-            position equally often; families 41 (test) and 40 (validation),
-            which nothing else uses and no training stream may contain.
-  two       courses with exactly two neos (``two_neo_courses``): 320 per
-            family, 10 jumps, eight from levels 0-5 and two single-neo
-            types, back to back (the first neo's 1x1 target is the second's
-            takeoff), one jump apart, or two apart; families 53 (test) and
-            52 (validation), held out like the single-neo sets.
-  slime, posts  the slime-heavy and post-heavy sets (``parkour.slime``): families
-            56 and 58 (test), 55 and 57 (validation).
-  water     courses with two water pieces (``parkour.water.water_set``: a pool
-            breaking a drop, a column to swim up, a gap to swim across): 288
-            per family, 8 jumps; families 101 (test) and 100 (validation).
-
-Settings are chosen on the validation families; the test families are run
-once with the chosen setting. Each run appends one JSON line to ``--out``
-(default ``results/neo/assist_validation.jsonl`` or ``assist_test.jsonl``).
+Settings are chosen on validation; each run appends one JSON line to ``--out``.
 """
 from __future__ import annotations
 
@@ -112,7 +44,7 @@ import os
 import re
 import sys
 import time
-from parkour.run_cache import append_jsonl_once, cache_lock, write_json_atomic
+from parkour.run_cache import append_jsonl_once, cache_lock, run_parts, write_json_atomic
 from dataclasses import asdict, dataclass, replace
 from functools import lru_cache
 from pathlib import Path
@@ -122,10 +54,10 @@ import torch
 
 from . import courses as C
 from . import physics
-from .env import (OBS_DIM, OBS_DIM_EXT, OBS_DIM_WATER, STAND_EPS, YAW_STEPS_DEG, CoursePool, EnvConfig, Observer, ParkourEnv, action_to_controls,
-                  standing_on)
-from .live import load_model
-from .neo_dagger import ELITE, HORIZON, neo_takeoffs
+from .env import (OBS_DIM, OBS_DIM_EXT, OBS_DIM_WATER, STAND_EPS, YAW_STEPS_DEG, CoursePool, EnvConfig, FirstEpisode,
+                  Observer, ParkourEnv, act_tick, action_to_controls, standing_on)
+from .model import default_device, load_model
+from .neo_dagger import ELITE, HORIZON, neo_takeoffs, safe, start_distribution, state_of
 from .paths import ROOT
 from .train import TEST_SEED_FAMILY, VALIDATION_FAMILY, course_hash, held_out_courses
 
@@ -206,14 +138,8 @@ def neo_request(course: C.Course, cp: int, kind: str) -> bool:
 
 def plan_once(model, pool: CoursePool, rules: "Rules", arrival: dict, kind: str, attempt: int, cfg: "AssistConfig",
               horizon: int, device, stats: dict | None = None):
-    """One search from one state: (the first landing's actions or None, rounds used, restarts used).
-
-    For a neo's request (``neo_request``) the neo levers apply: ``neo_samples`` and ``neo_iterations`` replace
-    ``samples`` and ``iterations``, an approach plan must stand on the neo's takeoff before it lands
-    (``approach_touch``), and while no search has landed, the search runs again from the same state with the next
-    seed, up to ``restarts`` times. With ``corner_limit`` a landing whose ``corner_gap`` exceeds it counts as none
-    (``stats["corner_dropped"]`` counts them). An arrival with a ``neo`` key says itself whether the request is a neo's
-    (the router's blocked-path choices, ``parkour.route_neo``: always)."""
+    """One search from one state: (the first landing's actions or None, rounds used, restarts used). A neo's
+    request uses the neo levers; with ``corner_limit`` a landing whose ``corner_gap`` exceeds it counts as none."""
     neo = arrival["neo"] if "neo" in arrival else neo_request(pool.courses[arrival["course"]], arrival["cp"], kind)
     if neo:
         cfg = replace(cfg, samples=cfg.neo_samples or cfg.samples, iterations=cfg.neo_iterations or cfg.iterations)
@@ -236,15 +162,9 @@ def plan_once(model, pool: CoursePool, rules: "Rules", arrival: dict, kind: str,
 
 
 def corner_gap(pool: CoursePool, arrival: dict, seq, device) -> float:
-    """The largest horizontal distance, over the ticks of a plan played from ``arrival``, between where a tick ends
-    with prismarine-physics' collisions (x then z: the simulator and the bots) and where it ends with the game's
-    order (the larger component first, ``physics.simulate(..., larger_first=True)``), both from the tick's start as
-    the bots play it. A server logs "moved wrongly" when its own result is more than 0.25 blocks away, and sends
-    the bot back if the bot's box started the tick clear of every block: past a wall's corner the two orders can end
-    that far apart. The server orders the bot's displacement, this the tick's velocity, so a tick whose move already
-    collided can be counted though the server sees nothing: a stricter check, never a looser one in the recorded
-    runs."""
-    s = _state_rows([arrival], device)
+    """The largest horizontal gap, over a plan's ticks, between prismarine-physics' collision order (x then z) and
+    the game's (larger component first). The server corrects the bot above 0.25 blocks."""
+    s = state_of([arrival], device)
     course = torch.tensor([arrival["course"]], device=device)
     acts = torch.as_tensor(np.asarray(seq), dtype=torch.int64, device=device).reshape(-1, 5)
     steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
@@ -273,15 +193,12 @@ def brake_plan(pool: CoursePool, rules: "Rules", arrival: dict, ticks: int, devi
     seqs[:, :, 4] = YAW_STEPS_DEG.index(0.0)  # no turn
     for j, k in enumerate(ks):
         seqs[j, :k, 0] = 0  # back
-    s = _state_rows([arrival] * len(ks), device)
+    s = state_of([arrival] * len(ks), device)
     course = torch.full((len(ks),), arrival["course"], device=device)
     acts = torch.as_tensor(seqs, device=device)
-    steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
     alive = torch.ones(len(ks), dtype=torch.bool, device=device)
     for t in range(ticks):
-        y = s.yaw + steps[acts[:, t, 4]]
-        s.yaw = torch.remainder(y + math.pi, 2 * math.pi) - math.pi
-        s = physics.simulate(pool.world, course, s, action_to_controls(acts[:, t]))
+        s = act_tick(pool.world, course, s, acts[:, t])
         alive &= ~(rules.on_obstacle(s, course) & ~physics.in_water(pool.world, course, s.pos))
     still = standing_on(pool, s, course)[:, arrival["cp"]] & (torch.linalg.norm(s.vel[:, [0, 2]], dim=-1) < 1e-3)
     ok = torch.nonzero(alive & still).flatten().tolist()
@@ -329,10 +246,7 @@ def plan_horizon(course: C.Course, k: int, kind: str, cfg: "AssistConfig") -> in
 
 
 def specs_from_keys(keys: list[str], n_platforms: int) -> list[C.JumpSpec]:
-    """A course file's jump specs, one per jump from platform k to k + 1 as ``courses.generate`` records them.
-
-    Hand-designed courses (``courses.from_specs``) list only the specs they were built from; their runway
-    steps and the exits after shaped targets and slime pads are put back."""
+    """A course file's jump specs, one per jump (runway steps and exits put back for hand-designed courses)."""
     specs = [spec_from_key(k) for k in keys]
     if len(specs) == n_platforms - 1:
         return specs
@@ -407,11 +321,7 @@ def planned_takeoffs(course: C.Course, jumps: str) -> list[int]:
 
 
 def advanced_takeoffs(course: C.Course) -> list[int]:
-    """Takeoffs of the jumps the advanced and extra levels added: neos, wide jumps (3 sideways) and run-up
-    jumps (momentum, head hitters, ice).
-
-    Neos by the wall rule (``neo_takeoffs``), the others by the course's jump
-    specs (``specs[k]`` is the jump from platform k to k + 1)."""
+    """Takeoffs of the advanced and extra jumps: neos (by the wall rule), wide and run-up jumps (by the specs)."""
     ks = set(neo_takeoffs(course))
     ks |= {k for k, sp in enumerate(course.specs) if abs(sp.lateral) == 3 or sp.runway > 0 or sp.neo}
     return sorted(k for k in ks if k + 1 < course.n)
@@ -466,10 +376,8 @@ def official_neo_courses(family: int) -> list[C.Course]:
 
 
 def mixed_level() -> list[C.JumpSpec]:
-    """Every special kind in one level, each group about equally likely: the single neos, the wide jumps and
-    the momentum jumps of the advanced levels 6-8, and each extra level (head hitters, hard head hitters, ice
-    run-ups, shaped blocks, slime bounces, ladder climbs). A group of n specs is repeated round(N / n) times,
-    N the largest group, since ``courses.generate`` draws a level's specs uniformly."""
+    """Every special kind in one level, each group about equally likely (a group of n specs repeated round(N / n)
+    times, N the largest group)."""
     adv = [s for L in C.load_levels(advanced=True)[6:] for s in L]
     groups = [[s for s in adv if s.neo == 1], [s for s in adv if abs(s.lateral) == 3 and not s.neo and not s.runway],
               [s for s in adv if s.runway and not s.neo]] + C.load_levels(extra=True)[6:]
@@ -507,13 +415,9 @@ SINGLE_MAX_DRAWS = 10_000  # draws of one single-neo course before giving up (th
 
 
 def single_neo_courses(family: int, n: int = 320, n_jumps: int = 10) -> list[C.Course]:
-    """Courses with exactly one neo (``--set single``: families 40 validation, 41 test), by ``courses.generate_single_neo``.
-
-    Course i has the single-neo type i mod 32 (``single_neo_types``) as jump (i mod 32 + i div 32) mod ``n_jumps``,
-    so in 320 courses every type and every position comes equally often (each type once at every position). One
-    random stream, ``[2026, family, 6]``, used in course order (the first courses of a longer set are the same
-    courses), draws course i again until ``single_neo_ok``. Its level is its neo's own (6 or 7), its seed i.
-    """
+    """Courses with exactly one neo (``--set single``). Course i has neo type i mod 32 as jump
+    (i mod 32 + i div 32) mod ``n_jumps``, so every type and position comes equally often; one random stream
+    ``[2026, family, 6]`` in course order, redrawn until ``single_neo_ok``."""
     types = single_neo_types()
     basic = C.load_levels()
     rng = np.random.default_rng([2026, family, 6])
@@ -543,13 +447,8 @@ TWO_SPACINGS = (1, 1, 2, 2, 3)  # second takeoff minus the first, by spacing cla
 
 
 def two_neo_plan(n: int = 320, n_jumps: int = 10) -> list[tuple[int, int, int, int]]:
-    """(t1, t2, k1, k2) of course i of a two-neo set: the types (``single_neo_types``) and takeoffs of its two neos.
-
-    t1 is i mod 32 and t2 is (t1 + 1 + 7r) mod 32, r = i div 32, so in 320 courses every type comes 10 times as
-    the first neo and 10 times as the second (as the same type once), and in half the rounds both neos go around
-    the same side. The spacing k2 - k1 is ``TWO_SPACINGS[(t1 + r) mod 5]``, so each type is first in 4 back-to-back
-    pairs, 4 one apart and 2 two apart. k1 runs through 0 .. n_jumps - 1 - d in turn among the courses of spacing
-    d, so every position the spacing allows comes equally often, to within one course."""
+    """(t1, t2, k1, k2) of course i of a two-neo set: its two neo types and takeoffs, balanced so every type,
+    spacing (``TWO_SPACINGS``) and position comes about equally often."""
     n_types = len(single_neo_types())
     seen: dict = {}
     out = []
@@ -563,11 +462,8 @@ def two_neo_plan(n: int = 320, n_jumps: int = 10) -> list[tuple[int, int, int, i
 
 
 def two_neo_ok(course: C.Course, ks: tuple) -> bool:
-    """Exactly the neos at takeoffs ``ks``, by the wall rule (``neo_takeoffs``) and by the specs; the course's
-    obstacle cells exactly their walls, as ``courses._place`` builds them, with no cell in both; no wall cell
-    inside the flight corridor of another jump (``courses._corridor``); and none inside another neo's
-    ``courses.neo_swing`` (its corridor and the two lanes beside it on its wall's open side), where that neo's
-    flight goes around its own wall."""
+    """Exactly the neos at takeoffs ``ks`` (by the wall rule and the specs), obstacles exactly their walls, and no
+    wall cell in another jump's corridor or another neo's swing."""
     ks = list(ks)
     if neo_takeoffs(course) != ks or [j for j, sp in enumerate(course.specs) if sp.neo] != ks:
         return False
@@ -591,12 +487,8 @@ def two_neo_ok(course: C.Course, ks: tuple) -> bool:
 
 
 def two_neo_courses(family: int, n: int = 320, n_jumps: int = 10) -> list[C.Course]:
-    """Courses with exactly two neos (``--set two``: families 52 validation, 53 test), by ``courses.generate_neos``.
-
-    Course i has the neos of ``two_neo_plan``; the other jumps, start, turns and spawn are drawn as in
-    ``single_neo_courses``, from one random stream, ``[2026, family, 6]``, in course order (the first courses of
-    a longer set are the same courses), course i again until ``two_neo_ok``. Its level is the higher of its two
-    neos' levels (6 or 7), its seed i."""
+    """Courses with exactly two neos (``--set two``): course i has the neos of ``two_neo_plan``, drawn as in
+    ``single_neo_courses`` until ``two_neo_ok``."""
     types = single_neo_types()
     basic = C.load_levels()
     rng = np.random.default_rng([2026, family, 6])
@@ -626,10 +518,7 @@ def held_neo_hashes() -> set:
 
 
 def skill_cps(course: C.Course) -> list[int]:
-    """The checkpoint values (the furthest platform stood on) at which the neo skill plays (``--skill``,
-    ``parkour.neo_skill``): for each neo takeoff k, k-1 (0 at the start) to k+1, so the skill plays from the first
-    ground contact on the platform before the takeoff until the bot first stands on the platform after the
-    target."""
+    """The checkpoints at which the neo skill plays: k-1 to k+1 for each neo takeoff k."""
     out = set()
     for k in neo_takeoffs(course):
         out.update(range(max(k - 1, 0), k + 2))
@@ -657,13 +546,7 @@ def course_set(name: str, family: int) -> list[C.Course]:
 
 
 class Rules:
-    """``env.standing_on`` / ``env.on_obstacle`` for search rows that all play known courses.
-
-    ``on_obstacle`` compares the feet with every obstacle slot of the course
-    (256, mostly padding far outside the world); here only the slots that
-    hold a cell in some course of the pool are compared, which gives the same
-    answer (a padding slot can never be under the feet) at a fraction of the cost.
-    """
+    """``env.on_obstacle`` that compares only the obstacle slots some course of the pool uses (same answer, faster)."""
 
     def __init__(self, pool: CoursePool):
         self.pool = pool
@@ -679,23 +562,15 @@ class Rules:
         return s.on_ground & (over & level).any(dim=1)
 
 
-def _state_rows(arrivals: list[dict], device) -> physics.PlayerState:
-    t = lambda key, dt: torch.tensor([a[key] for a in arrivals], dtype=dt, device=device)  # noqa: E731
-    return physics.PlayerState(t("pos", torch.float64), t("vel", torch.float64), t("yaw", torch.float64),
-                               t("on_ground", torch.bool), t("jump_ticks", torch.int64), t("collided_h", torch.bool),
-                               t("collided_v", torch.bool))
-
-
 def policy_prior(model, pool: CoursePool, arrivals: list[dict], device, horizon: int) -> dict:
     """The policy's action probabilities along its own deterministic play from each arrival, (A, T, K) per head.
 
     ``neo_dagger.policy_prior`` with the horizon as a parameter (a water skill sees the water observation)."""
     obs_fn = Observer(device, water=model.obs_dim == OBS_DIM_WATER)
-    s = _state_rows(arrivals, device)
+    s = state_of(arrivals, device)
     cidx = torch.tensor([a["course"] for a in arrivals], device=device)
     cp = torch.tensor([a["cp"] for a in arrivals], device=device)
     last = torch.tensor([a["last_action"] for a in arrivals], device=device)
-    steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
     probs = {k: [] for k in HEADS}
     with torch.no_grad():
         for _ in range(horizon):
@@ -706,9 +581,7 @@ def policy_prior(model, pool: CoursePool, arrivals: list[dict], device, horizon:
                 probs[k].append(torch.softmax(lg.float(), -1))
                 acts.append(lg.argmax(-1))
             a = torch.stack(acts, -1)
-            y = s.yaw + steps[a[:, 4]]
-            s.yaw = torch.remainder(y + math.pi, 2 * math.pi) - math.pi
-            s = physics.simulate(pool.world, cidx, s, action_to_controls(a))
+            s = act_tick(pool.world, cidx, s, a)
             k = torch.arange(C.MAX_PLATFORMS, device=device)
             cp = torch.maximum(cp, torch.where(standing_on(pool, s, cidx), k, torch.full_like(k, -1)).amax(1))
             last = a
@@ -717,23 +590,15 @@ def policy_prior(model, pool: CoursePool, arrivals: list[dict], device, horizon:
 
 def search(pool: CoursePool, rules: Rules, arrivals: list[dict], device, cfg: AssistConfig, seed: int,
            prior: dict | None = None, horizon: int = HORIZON) -> tuple[list, list]:
-    """Batched cross-entropy search (as ``neo_dagger.search``), each arrival stopping once it has ``keep`` landings.
+    """Batched cross-entropy search (as ``neo_dagger.search``), each arrival stopping at ``keep`` landings.
 
-    An arrival may name a ``target`` platform further on than the next one
-    (approach plans); the fall rule then uses the lowest top from ``cp`` to
-    the target, or the arrival's own ``floor`` (the router's jumps,
-    ``parkour.route_neo``: the lower top of the two platforms). With a
-    ``touch`` platform (``approach_touch``) a sequence
-    lands only on the target after standing on that platform; until it has,
-    its distance to that platform plus 1000 is its score's distance, so the
-    search looks for sequences over it. Returns (found, rounds): per arrival
-    a list of action sequences (each cut at its landing tick) and the number
-    of search rounds it used.
+    An arrival may name a further ``target`` (approach plans), a ``floor`` for the fall line, and a ``touch``
+    platform to stand on first. Returns (found, rounds): per arrival, the landing action sequences and the rounds
+    used.
     """
     gen = torch.Generator(device=device).manual_seed(seed)
     A, S, T = len(arrivals), cfg.samples, horizon
-    steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
-    init = _state_rows(arrivals, device)
+    init = state_of(arrivals, device)
     course = torch.tensor([a["course"] for a in arrivals], device=device)
     target = torch.tensor([a.get("target", a["cp"] + 1) for a in arrivals], device=device)
     tops = torch.stack([torch.tensor(float(a["floor"]), dtype=torch.float64, device=device) if "floor" in a else
@@ -743,15 +608,7 @@ def search(pool: CoursePool, rules: Rules, arrivals: list[dict], device, cfg: As
     if any(a.get("touch", -1) >= 0 for a in arrivals):
         touch = torch.tensor([a.get("touch", -1) for a in arrivals], device=device)
         via = pool.centre[course, touch.clamp(min=0)]
-    p = {"move": torch.tensor([0.05, 0.15, 0.8], device=device).repeat(A, T, 1),
-         "strafe": torch.full((A, T, 3), 1 / 3, device=device),
-         "jump": torch.tensor([0.7, 0.3], device=device).repeat(A, T, 1),
-         "sprint": torch.tensor([0.2, 0.8], device=device).repeat(A, T, 1),
-         "yaw": torch.tensor([0.05, 0.1, 0.15, 0.4, 0.15, 0.1, 0.05], device=device).repeat(A, T, 1)}
-    if prior is not None and cfg.prior > 0:
-        for key in p:
-            p[key] = (cfg.prior * prior[key] + (1 - cfg.prior) * p[key]).clamp(min=0.01)
-            p[key] = p[key] / p[key].sum(-1, keepdim=True)
+    p = start_distribution(A, T, device, prior, cfg.prior)
     found = [[] for _ in range(A)]
     seen = [set() for _ in range(A)]
     rounds = [0] * A
@@ -778,15 +635,8 @@ def search(pool: CoursePool, rules: Rules, arrivals: list[dict], device, cfg: As
             tch, via_r = rep(touch), rep(via)
             touched = tch < 0
         for t in range(T):
-            y = s.yaw + steps[acts["yaw"][:, t]]
-            s.yaw = torch.remainder(y + math.pi, 2 * math.pi) - math.pi
-            a_t = torch.stack([acts[k][:, t] for k in HEADS], -1)
-            s = physics.simulate(pool.world, cidx, s, action_to_controls(a_t))
-            if pool.world.water is None:
-                alive &= ~rules.on_obstacle(s, cidx) & (s.pos[:, 1] > top_r - 1.0)
-            else:  # in water (a pool between the platforms): neither the fall line nor an obstacle
-                wet = physics.in_water(pool.world, cidx, s.pos)
-                alive &= ~(rules.on_obstacle(s, cidx) & ~wet) & ((s.pos[:, 1] > top_r - 1.0) | wet)
+            s = act_tick(pool.world, cidx, s, torch.stack([acts[k][:, t] for k in HEADS], -1))
+            alive &= safe(pool, s, cidx, top_r, rules.on_obstacle(s, cidx))
             on = standing_on(pool, s, cidx)
             now = on.gather(1, tgt[:, None]).squeeze(1) & alive & ~landed
             dist = torch.linalg.norm(s.pos - goal_r, dim=-1)
@@ -836,20 +686,11 @@ def _arrival(env: ParkourEnv, i: int) -> dict:
 def evaluate_assisted(model, pool: CoursePool, device, cfg: AssistConfig, stall_ticks: int = 200,
                       max_ticks: int = 4000, settle: int = 0, log=None, fall_rule: str = "local",
                       course_offset: int = 0, skill=None, skill_blocks: str = "neo") -> dict:
-    """First episode on every course of ``pool`` with the neo assist (``cfg.enabled``) or without it.
+    """The first episode on every course of ``pool``, with the neo assist (``cfg.enabled``) or without it.
 
-    With the assist off this is ``train.evaluate(..., per_course=True)`` course by course. ``course_offset``:
-    the index of the pool's first course in the whole course set, for a run in parts (``--part``): searches
-    are seeded and events numbered by that index, as in one run over the whole set. ``neo_done`` per course:
-    every neo was done as a neo, the checkpoint (the furthest platform stood on) took the value of its takeoff
-    and then of its target, so the bot stood on the takeoff before on any later platform and then on the target
-    before on any later one. ``settle``: ticks without keys on the start block first (the bots' start,
-    ``parkour.live.SETTLE_TICKS``); a bot on the ground there is searched from before its first action only with
-    ``cfg.plan_start``. ``skill``: the neo skill (``parkour.neo_skill``) plays instead of ``model`` while the
-    checkpoint is one of ``skill_cps`` (the assist off); with ``skill_blocks`` "slime", a slime skill while it is one
-    of ``parkour.slime.slime_cps`` (each slime pad's block); "water", a water skill while it is one of
-    ``parkour.water.water_cps``. A skill with the water observation (``env.OBS_DIM_WATER``) plays beside a policy of
-    the standard one, which reads its prefix.
+    ``course_offset``: the pool's first course in the whole set (a run in parts seeds and numbers by it).
+    ``skill``: a skill network plays instead of ``model`` at its checkpoints (``skill_cps``; with ``skill_blocks``
+    "slime", "special" or "water", that kind's).
     """
     n = pool.size
     water_obs = skill is not None and skill.obs_dim == OBS_DIM_WATER and model.obs_dim == OBS_DIM
@@ -865,14 +706,8 @@ def evaluate_assisted(model, pool: CoursePool, device, cfg: AssistConfig, stall_
         raise ValueError(f"{', '.join(per_request)} act per request (plan_once): they need batch 1")
     env = ParkourEnv(pool, EnvConfig(num_envs=n, stall_ticks=stall_ticks, max_ticks=max_ticks, fall_rule=fall_rule,
                                      extended_obs=model.obs_dim == OBS_DIM_EXT, water_obs=water_obs), sampler=None)
-    obs = env.reset_all(torch.arange(n, device=device))
-    if settle:
-        idle = torch.zeros(n, 6, dtype=torch.bool, device=device)
-        for _ in range(settle):
-            env.state = physics.simulate(pool.world, env.course, env.state, idle)
-        env.dist = env._distance(env.state.pos, env.course, env.cp)
-        env.reset_memory(torch.ones(n, dtype=torch.bool, device=device))
-        obs = env.observe()
+    env.reset_all(torch.arange(n, device=device))
+    obs = env.settle(settle)
     rules = Rules(pool)
     takeoffs = [neo_takeoffs(c) for c in pool.courses]
     planned = [planned_takeoffs(c, cfg.jumps) for c in pool.courses]
@@ -909,11 +744,8 @@ def evaluate_assisted(model, pool: CoursePool, device, cfg: AssistConfig, stall_
     plan_t = torch.full((n,), -1, dtype=torch.int64, device=device)  # the platform a plan ends on
     braking = torch.zeros(n, dtype=torch.bool, device=device)  # the queued actions are a brake_plan
     rows = torch.arange(n, device=device)
-    finished = torch.zeros(n, dtype=torch.bool, device=device)
-    success = torch.zeros(n, dtype=torch.bool, device=device)
-    fell = torch.zeros(n, dtype=torch.bool, device=device)
-    length = torch.zeros(n, dtype=torch.int64, device=device)
-    prog = torch.zeros(n, dtype=torch.float64, device=device)
+    ep = FirstEpisode(n, device)
+    finished = ep.finished  # (updated in place)
     took = torch.zeros_like(neo)  # the values the first episode's checkpoint took (neo_done); it starts at 0
     took[:, 0] = True
     reached = [set() for _ in range(n)]
@@ -1025,11 +857,7 @@ def evaluate_assisted(model, pool: CoursePool, device, cfg: AssistConfig, stall_
                 plan_pos = plan_pos + active.to(torch.int64)
             obs, _, _, _, _, info = env.step(a)
             done = info["done"]
-            first = done & ~finished
-            success |= first & info["success"]
-            fell |= first & info["fell"]
-            length = torch.where(first, info["ep_len"], length)
-            prog = torch.where(first, info["progress_frac"], prog)
+            first = ep.record(info)
             ended = active & (plan_pos >= plan_len)  # a plan's last action was just played
             retry_now = ended & braking  # a brake just ended: retry at once
             braking &= ~ended
@@ -1038,7 +866,6 @@ def evaluate_assisted(model, pool: CoursePool, device, cfg: AssistConfig, stall_
                     plans["played"] += 1
                     ok = bool(info["success"][i]) if bool(first[i]) else int(env.cp[i]) >= int(plan_t[i])
                     plans["landed_as_planned"] += int(ok)
-            finished |= done
             plan_len = torch.where(done, torch.zeros_like(plan_len), plan_len)
             cp = env.cp
             took[rows, cp] = took[rows, cp] | ~finished  # (a finished episode's last value: from its progress)
@@ -1052,23 +879,28 @@ def evaluate_assisted(model, pool: CoursePool, device, cfg: AssistConfig, stall_
             searches(t, cp, on, ended, retry_now)
             if t % 25 == 0 and bool(finished.all()):
                 break
-    lv = pool.level.cpu().numpy()
-    s, f, ln, pr = (x.cpu().numpy() for x in (success, fell, length, prog))
-    last = (pool.n - 1).cpu().numpy()
-    cp_final = np.rint(pr * last).astype(int)
-    took = took.cpu().numpy()
-    per_course = []
-    for i in range(n):
-        ks = takeoffs[i]
-        cps = set(np.flatnonzero(took[i]).tolist()) | {int(cp_final[i])}
-        per_course.append({"success": bool(s[i]), "fell": bool(f[i]), "ticks": int(ln[i]), "progress": float(pr[i]),
-                           "level": int(lv[i]), "neos": len(ks), "neos_reached": len(reached[i]),
-                           "neos_passed": sum(1 for k in ks if k in reached[i] and (s[i] or cp_final[i] > k)),
-                           "neo_done": neo_done(ks, cps),
-                           "stopped_at": int(cp_final[i]) if not s[i] else None,
-                           "stopped_at_neo": bool(not s[i] and int(cp_final[i]) in ks),
-                           "stopped_at_kind": None if s[i] else jump_kind(pool.courses[i], int(cp_final[i]), ks)})
+    per_course = neo_course_rows(pool, ep, took, takeoffs, reached)
     return {"per_course": per_course, "events": events, "plans": plans, "search_seconds": round(search_seconds, 1)}
+
+
+def neo_course_rows(pool: CoursePool, ep: FirstEpisode, took: torch.Tensor, takeoffs: list, reached: list) -> list:
+    """Per-course rows of a neo evaluation (``took``: the checkpoints each first episode took; ``reached``: the neo
+    takeoffs it stood on)."""
+    s, f, ln, pr = ep.arrays()
+    lv = pool.level.cpu().numpy()
+    cp_final = np.rint(pr * (pool.n - 1).cpu().numpy()).astype(int)
+    took = took.cpu().numpy()
+    rows = []
+    for i, ks in enumerate(takeoffs):
+        cps = set(np.flatnonzero(took[i]).tolist()) | {int(cp_final[i])}
+        rows.append({"success": bool(s[i]), "fell": bool(f[i]), "ticks": int(ln[i]), "progress": float(pr[i]),
+                     "level": int(lv[i]), "neos": len(ks), "neos_reached": len(reached[i]),
+                     "neos_passed": sum(1 for k in ks if k in reached[i] and (s[i] or cp_final[i] > k)),
+                     "neo_done": neo_done(ks, cps),
+                     "stopped_at": int(cp_final[i]) if not s[i] else None,
+                     "stopped_at_neo": bool(not s[i] and int(cp_final[i]) in ks),
+                     "stopped_at_kind": None if s[i] else jump_kind(pool.courses[i], int(cp_final[i]), ks)})
+    return rows
 
 
 def neo_done(takeoffs: list[int], values: set) -> bool:
@@ -1231,49 +1063,8 @@ def _cached_part(path, meta, bounds):
 
 def _run_parts(a, meta, count) -> list[dict]:
     """Run the parts of a split run that are not finished yet (at most --jobs at once); return all parts."""
-    import subprocess
-    folder = Path(a.parts_dir) / a.name
-    files = [folder / f"{k}of{a.parts}.json" for k in range(1, a.parts + 1)]
-    for k, f in enumerate(files, 1):
-        if f.exists():
-            _cached_part(f, meta, part_bounds(count, k, a.parts))
-    todo = [k for k, f in enumerate(files, 1) if not f.exists()]
-    running = []
-    try:
-        while todo or running:
-            while todo and len(running) < a.jobs:
-                k = todo.pop(0)
-                log = open(folder / f"{k}of{a.parts}.log", "a")
-                try:
-                    proc = subprocess.Popen(_part_command(a, k, a.parts), cwd=str(ROOT), stdout=log,
-                                            stderr=subprocess.STDOUT,
-                                            creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
-                except BaseException:
-                    log.close()
-                    raise
-                running.append((k, proc, log))
-            time.sleep(5)
-            for item in [r for r in running if r[1].poll() is not None]:
-                running.remove(item)
-                item[2].close()
-                if item[1].returncode != 0:
-                    raise SystemExit(f"part {item[0]} of {a.parts} failed (see {folder / f'{item[0]}of{a.parts}.log'})")
-    finally:
-        for _, proc, log in running:
-            if proc.poll() is None:
-                if os.name == 'nt':
-                    # Windows venv python.exe is a launcher; stop its child too.
-                    subprocess.run(['taskkill', '/PID', str(proc.pid), '/T', '/F'],
-                                   capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
-                else:
-                    proc.terminate()
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-            log.close()
-    return [_cached_part(f, meta, part_bounds(count, k, a.parts)) for k, f in enumerate(files, 1)]
+    return run_parts(lambda k: _part_command(a, k, a.parts), Path(a.parts_dir) / a.name, a.parts, a.jobs,
+                     lambda k, f: _cached_part(f, meta, part_bounds(count, k, a.parts)))
 
 
 def main(argv=None):
@@ -1330,7 +1121,7 @@ def main(argv=None):
     if a.skill and (not a.off or a.part or a.parts or a.serve):
         raise SystemExit("--skill plays with the assist off (--off), in one run")
     cfg = AssistConfig(enabled=not a.off, **{k: getattr(a, k) for k in asdict(AssistConfig()) if k != "enabled"})
-    dev = a.device or ("cuda" if torch.cuda.is_available() else "cpu")
+    dev = a.device or default_device()
     if a.serve:
         courses = courses_from_file(json.loads(Path(a.courses_file).read_text())["courses"])
         serve(load_model(Path(a.checkpoint), dev), courses, cfg, dev)

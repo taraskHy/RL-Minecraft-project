@@ -1,7 +1,6 @@
 """Skill gate: at the start and at every landing, a learned choice of the frozen expert that plays next.
 
-HANDOFF.md section 3 ("After those two, if it pays: a skill gate", and the rules fixed on 29 Oct at 20:15 and
-20:20). Opt-in: nothing else in the project imports this module.
+Opt-in (HANDOFF.md section 3); nothing else imports this module.
 
     python -m parkour.gate train --run NAME [--experts configs/gate_experts.json] [--iterations 150] [--save-at 50,100]
     python -m parkour.gate train --run NAME-swap1 --init-from runs/NAME/checkpoints/best.pt --experts NEW.json --swap
@@ -9,100 +8,23 @@ HANDOFF.md section 3 ("After those two, if it pays: a skill gate", and the rules
                                 [--fixed-slot SLOT] [--experts FILE --swap] [--out FILE] [--force]
     python -m parkour.gate eval --fixed-slot SLOT [--experts FILE]        (one expert alone, no gate)
 
-Experts are slots. ``configs/gate_experts.json`` lists slots {slot, skill, checkpoint[, sha1]}: checkpoint paths
-relative to the repository root, the optional sha1 checked when the file is read, and skill the slot's swap
-criterion of the 20:20 rule (basic, ice and extra: that group's validation; neo: the single-neo set, family 40,
-strict metric, policy alone; all: the mean over the four groups). An experts file is read from the path as given
-when it exists, else relative to the repository root, like the checkpoints in it. Every expert is loaded with
-``parkour.train.load_frozen`` and acts deterministically, the argmax of every head, as in every evaluation (one
-network per distinct checkpoint, each run on every row every tick, so that a gate fixed to one slot plays bit for
-bit like ``parkour.train.evaluate`` on that expert). The gate picks a slot, never a network: a gate checkpoint
-stores its slot list with each checkpoint's sha1, and loading it with another slot list (a checkpoint overwritten
-in place included) is refused unless ``--swap`` is given. ``--swap`` may replace the checkpoint of any slot while
-the slots themselves (names, order, skills) stay; each replacement is logged in the run's config.json under "swaps"
-(slot, old and new checkpoint and sha1).
+Experts are slots (``configs/gate_experts.json``: slot, skill, checkpoint, optional sha1), each a frozen network
+acting deterministically, so a gate fixed to one slot plays exactly like ``parkour.train.evaluate`` on that expert.
+A gate checkpoint stores its slot list; loading it with other checkpoints needs ``--swap`` (logged in config.json).
 
-Decisions: at every episode start and whenever the progress index cp increases (a landing on a new platform),
-the gate chooses a slot; that expert plays every tick until the next decision or the end of the episode.
+Inputs (266): the experts' 255-number observation plus 11 ``FEATURE_NAMES``: the block kind (stone, ice, slime,
+shaped, ladder) of the current and next platform and whether a ceiling covers the next one (``platform_tags``).
 
-Inputs (266 numbers): the experts' 255-number observation, then 11 features they lack (FEATURE_NAMES): the block
-kind of the current platform (index cp) and of the next one (cp + 1) as one-hots over stone, ice, slime, shaped,
-ladder, and whether a ceiling covers the next platform (a head-hitter runway). They are derived per platform from
-the course data the CoursePool holds (``platform_tags``):
-  - ice: the platform's index is in ``Course.ice`` (ice_prob platforms and ice run-ups);
-  - slime: its index is in ``Course.slime`` (slime pads);
-  - shaped: its index is a key of ``Course.shapes`` (slabs, soul sand, fence posts, ...);
-  - ladder: it is the top of a ladder climb, i.e. a cell (x, y, z, facing) of ``Course.ladders`` lies in the
-    platform's own block row y, one block before its footprint along the climb's heading ((x + hx, z + hz) inside
-    the footprint, with the heading the facing encodes as ``courses._ladder`` writes it: facing 3 +x, 0 +z,
-    1 -x, 2 -z); the takeoff, at the other end of the ladder, does not count;
-  - several kinds on one platform (no course of skills mode has that): the first of ladder, slime, shaped, ice;
-    none: stone;
-  - ceiling: an obstacle cell (``Course.extra``) above the platform's footprint 2 or 3 air blocks above its top
-    face, i.e. in block row y + 3 or y + 4: the rows the observation's scan reports as a ceiling to a player
-    standing on that platform (``env.SCAN_CEILING_LEVELS`` above the feet cell y + 1). In generated courses only
-    head-hitter roofs (``courses._ceiling``) lie there; beams, pillars and neo walls never stand over a platform.
-  - The next platform's one-hot and ceiling flag are zero past the goal.
-``GateFeatures`` keeps these per-platform tables on the pool's device and rebuilds the row of every course the pool
-has replaced (``CoursePool.replace`` bumps ``CoursePool.version``) before its next lookup, so the inputs follow the
-training pool's refreshes by themselves.
-The gate has its own observation normaliser (``model.RunningNorm``, updated as parkour.train updates its own: from
-the inputs of every decision during a rollout, used from the next rollout on) and two MLPs (``model.mlp``, ELU,
-``--hidden`` 256,128): the actor's logits over the slots and the critic's value. Training samples the slot with its
-own random generator (``--seed``), so the evaluations' environments, which reseed torch, do not reset it.
+Training is PPO on decisions as a semi-MDP: a transition runs to the next decision, its reward summed over its
+ticks, discounted by gamma^ticks, GAE over decisions; a time limit bootstraps from the final state's value. A
+decision still running at a rollout's end is carried into the next one. Settings follow parkour.train, except the
+value loss is unclipped (``--value-clip 0``) and actor and critic gradients are clipped separately. Training courses
+are skills mode's (as runs/combined-distill), excluding every held-out set.
 
-Training (``train``) is PPO on the decisions as a semi-MDP. An update collects ``--rollout`` ticks in each of
-``--num-envs`` environments, as parkour.train does. A transition runs from one decision to the next (or the
-episode's end); its reward is the sum of the environment's rewards over its ticks, and it is discounted per
-transition: delta = R + gamma^ticks * V(next decision) - V, with gamma 0.995 per tick, and GAE lambda 0.95 over
-the decisions (A = delta + gamma^ticks * lambda * A(next)). An episode's end cuts the chain: 0 after a success, a
-fall or a stall with a stall penalty; after a time limit (the env's truncation) the gate's value of the final
-state on the episode's own course and cp, as parkour.train bootstraps truncations. A decision still running when a
-rollout ends is carried into the next rollout and completes there. It keeps its slot and its stored
-log-probability (the behaviour policy's, the importance ratio's denominator), but its input is normalised again by
-the current normaliser and valued by the current critic, like every other value of the GAE it enters (a value
-stored by an older critic would shift its advantage by the critic's change, most for long options such as
-stalls). The update uses the transitions completed in its rollout and cuts GAE at the rollout's end with the value
-of the state there. The gate samples its slot in training and takes the argmax in evaluation. PPO settings are
-parkour.train's (epochs 4, minibatches 8, clip 0.2 with the dual clip 3, KL-adaptive learning rate, early stop at
-KL 0.05, entropy 0.005, value weight 1, advantage normalisation). The KL that adapts the learning rate and stops an
-update early is, as in parkour.train, the policy's change since the update began: measured against the policy at
-the update's start, not against the stored log-probabilities (for a carried decision those are an older policy's,
-which would put a floor under the KL). Two choices for a critic that starts from nothing: the value loss is the
-plain squared error (``--value-clip 0``; parkour.train clips each value's change to 0.2 per update, made for
-fine-tuning calibrated critics, which would hold returns of tens of reward units for hundreds of updates;
-``--value-clip 0.2`` restores it), and the gradient norm is clipped for the actor and the critic separately.
-
-Training courses are skills mode's, built by parkour.train's own code exactly as for runs/combined-distill
-(``--skills basic,advanced,extra --ice-prob 0.3 --obstacle-prob 0.3 --pool-size 1024 --curriculum uniform``,
-jumps 5-12, turn probability 0.25, seed 0, family 0) and exclude the same held-out courses: the skills-mode test
-and validation sets and the held-out neo sets (``neo_assist.held_neo_hashes``; with the extra levels the slime and
-posts sets too, ``parkour.slime.held_slime_hashes``). The pool is refreshed as parkour.train does
-(12.5% every 20 updates); a decision running on a replaced course ends there like a time limit.
-
-Validation, which chooses best.pt, is the measurement's (scripts/gate_headroom.py) whatever the training flags
-(``--skills``, ``--stall-ticks``): ``parkour.train.skill_sets("validation", 100, 10, ("basic", "advanced",
-"extra"), ice=True)``, stall 200, at most 4000 ticks, compact ice, batches of 600 courses per group and part, the
-first episode on every course; per-group success and the mean over the four groups (``parkour.train.group_scores``
-/ ``macro_score``), the completion counts per group, and the share of decisions and ticks of every slot per group.
-``--val-per-level`` and ``--val-stall-ticks`` exist for smoke runs; summary.json's "validation" records the spec
-and whether it is the measurement's ("as_measurement"). best.pt is the highest four-group validation mean, compared
-exactly from the completion counts (the float means of two equal means can differ in their last bit), so a tie
-keeps the earlier checkpoint. runs/NAME gets config.json, train_log.csv, eval_val_log.csv, summary.json (best;
-last_eval; completed; the validation spec; for a fine-tune from ``--init-from``, "init_validation", the stored
-validation of the gate it started from, and "keep", the 20:20 rule: kept only if its best mean is at least that
-one on the same validation) and checkpoints/best.pt, latest.pt and updates_XXXXX.pt (``--save-at``).
-
-The test sets are played only with ``--test-once`` (off by default), once, after training, with best.pt
-(test_eval.json, summary.json "test_eval" and best.test_success), or with ``eval --split test`` on a run's
-checkpoint, which refuses a run that has been tested (its test_eval.json or summary.json "test_eval") or experts
-swapped into a gate's slots unless ``--force``, and records the test in the run the same way. ``eval`` writes its
-result next to a run's checkpoint (runs/NAME/eval_<split>_it<iteration>[_fixed_<slot>][_swapped].json; the gate's
-test: runs/NAME/test_eval.json) and to ``--out``, and never replaces a file without ``--force``.
-
-On CUDA, ``train`` and ``eval`` keep the user's GPU rule themselves: above ``--thermal-hot`` (65) degrees their
-loops wait until the GPU is below ``--thermal-cool`` (58) (``ThermalGuard``: nvidia-smi read by a thread every 2
-s), whether or not the running scripts/gpu_watchdog.py already lists parkour.gate.
+Validation (picks best.pt by the four-group mean, as scripts/gate_headroom.py measures it) uses
+``parkour.train.skill_sets("validation", 100, 10)``. The test sets run only with ``--test-once`` or ``eval --split
+test``, once per run unless ``--force``. On CUDA the loops pause above ``--thermal-hot`` (65 C) until
+``--thermal-cool`` (58 C) (``ThermalGuard``).
 """
 from __future__ import annotations
 
@@ -128,9 +50,9 @@ import torch.nn as nn
 from . import courses as C
 from . import paths
 from . import train as T
-from .env import (MAX_PLATFORMS, OBS_DIM, SCAN_CEILING_LEVELS, CoursePool, EnvConfig, LevelSampler, ParkourEnv,
-                  RewardConfig)
-from .model import RunningNorm, mlp
+from .env import (MAX_PLATFORMS, OBS_DIM, SCAN_CEILING_LEVELS, CoursePool, EnvConfig, FirstEpisode, LevelSampler,
+                  ParkourEnv, RewardConfig)
+from .model import RunningNorm, default_device, mlp
 from .paths import RUNS
 
 FORMAT = "parkour-gate-v1"
@@ -205,10 +127,8 @@ def current_slots(slots: list[dict]) -> list[dict]:
 
 
 def compare_slots(old: list[dict], new: list[dict], swap: bool) -> list[dict]:
-    """The swaps from ``old`` (a gate checkpoint's slot list) to ``new``: none when they are equal.
-
-    Another slot list is refused without ``swap``; with it, only the checkpoints (and their sha1) may differ: the
-    slot names, their order and their skills must stay, since the gate's outputs are the slots."""
+    """The swaps from ``old`` (a gate checkpoint's slot list) to ``new``. Another list is refused without ``swap``;
+    with it only the checkpoints may differ, not the slots."""
     key = lambda s: (s["slot"], s["skill"], s["checkpoint"], s["sha1"])  # noqa: E731
     if [key(s) for s in old] == [key(s) for s in new]:
         return []
@@ -265,11 +185,8 @@ def gpu_temperature() -> float | None:
 
 
 class ThermalGuard:
-    """The user's GPU rule (AGENTS.md: GPU work pauses above 65 C) inside this module's own loops.
-
-    A thread reads the temperature every ``every`` seconds; above ``hot`` it raises the heat flag, below ``cool``
-    it lowers it (the watchdog's hysteresis). ``wait``, called by the rollout and evaluation loops every tick,
-    returns at once while the flag is down and otherwise waits until it is."""
+    """The user's GPU rule (pause above 65 C): a thread reads the temperature every ``every`` seconds, and ``wait``
+    blocks while it is above ``hot`` until it falls below ``cool``."""
 
     def __init__(self, hot: float = 65.0, cool: float = 58.0, every: float = 2.0, read=gpu_temperature):
         self.hot, self.cool, self.every, self.read = float(hot), float(cool), float(every), read
@@ -373,10 +290,7 @@ def platform_kinds(course: C.Course) -> tuple[np.ndarray, np.ndarray]:
 
 
 class GateFeatures:
-    """The 11 features for rows (course index, cp) of one CoursePool, from per-platform tables on its device.
-
-    A course the pool replaces (``CoursePool.replace``, which bumps ``pool.version``) has its row rebuilt before
-    the next lookup."""
+    """The 11 features for rows (course index, cp) of one CoursePool; replaced courses are rebuilt before a lookup."""
 
     def __init__(self, pool: CoursePool):
         self.pool = pool
@@ -485,11 +399,9 @@ def masked_update(norm: RunningNorm, x: torch.Tensor, mask: torch.Tensor) -> Non
 @torch.no_grad()
 def play(gate: Gate | None, experts: Experts, pool: CoursePool, device, stall_ticks: int = 200,
          max_ticks: int = MAX_TICKS, fixed_slot: int | None = None, trace: list | None = None) -> dict:
-    """First episode on every course of ``pool``, as ``parkour.train.evaluate`` plays it, with the gate's argmax
-    choosing the slot at the start and at every landing (``fixed_slot``: that slot everywhere, no gate needed).
-
-    Also counts each course's decisions and ticks per slot (first episode). ``trace`` (a list) receives one dict
-    per tick: decide, slot, cp (before the step), done."""
+    """The first episode on every course, the gate's argmax choosing the slot at the start and at every landing
+    (``fixed_slot``: that slot throughout). Also counts decisions and ticks per slot; ``trace`` gets one dict per
+    tick."""
     n = pool.size
     env = ParkourEnv(pool, EnvConfig(num_envs=n, stall_ticks=stall_ticks, max_ticks=max_ticks), sampler=None)
     obs = env.reset_all(torch.arange(n, device=device))
@@ -497,11 +409,7 @@ def play(gate: Gate | None, experts: Experts, pool: CoursePool, device, stall_ti
     k = len(experts.names)
     slot = torch.zeros(n, dtype=torch.int64, device=device)
     decide = torch.ones(n, dtype=torch.bool, device=device)
-    finished = torch.zeros(n, dtype=torch.bool, device=device)
-    success = torch.zeros(n, dtype=torch.bool, device=device)
-    fell = torch.zeros(n, dtype=torch.bool, device=device)
-    length = torch.zeros(n, dtype=torch.int64, device=device)
-    prog = torch.zeros(n, dtype=torch.float64, device=device)
+    ep = FirstEpisode(n, device)
     decisions = torch.zeros(n, k, dtype=torch.int64, device=device)
     ticks = torch.zeros(n, k, dtype=torch.int64, device=device)
     for t in range(max_ticks):
@@ -511,7 +419,7 @@ def play(gate: Gate | None, experts: Experts, pool: CoursePool, device, stall_ti
         else:
             choice = torch.full_like(slot, fixed_slot)
         slot = torch.where(decide, choice, slot)
-        live = torch.nn.functional.one_hot(slot, k) * (~finished)[:, None]
+        live = torch.nn.functional.one_hot(slot, k) * (~ep.finished)[:, None]
         decisions += live * decide[:, None]
         ticks += live
         cp = env.cp
@@ -519,39 +427,11 @@ def play(gate: Gate | None, experts: Experts, pool: CoursePool, device, stall_ti
         if trace is not None:
             trace.append({"decide": decide.clone(), "slot": slot.clone(), "cp": cp.clone(), "done": info["done"].clone()})
         decide = info["done"] | (env.cp > cp)
-        first = info["done"] & ~finished
-        success |= first & info["success"]
-        fell |= first & info["fell"]
-        length = torch.where(first, info["ep_len"], length)
-        prog = torch.where(first, info["progress_frac"], prog)
-        finished |= info["done"]
-        if t % 25 == 0 and bool(finished.all()):
+        ep.record(info)
+        if t % 25 == 0 and bool(ep.finished.all()):
             break
-    lv = pool.level.cpu().numpy()
-    s, f, ln, pr = (x.cpu().numpy() for x in (success, fell, length, prog))
-    per_level = {}
-    for L in sorted(set(lv.tolist())):
-        m = lv == L
-        per_level[int(L)] = {"success": float(s[m].mean()), "fell": float(f[m].mean()), "progress": float(pr[m].mean()),
-                             "ticks_success": float(ln[m & s].mean()) if (m & s).any() else None, "n": int(m.sum())}
-    return {"success": float(s.mean()), "per_level": per_level,
-            "per_course": {"success": s.tolist(), "fell": f.tolist(), "ticks": ln.tolist(), "progress": pr.tolist()},
+    return {**ep.results(pool.level),
             "decisions": decisions.cpu(), "slot_ticks": ticks.cpu()}
-
-
-def merge_levels(parts: list[dict]) -> dict:
-    """Per-level rows of several batches as one (as ``parkour.train.evaluate_course_batches`` merges them)."""
-    out = {}
-    for L in sorted({L for p in parts for L in p}):
-        rows = [p[L] for p in parts if L in p]
-        n = sum(r["n"] for r in rows)
-        row = {key: sum(r[key] * r["n"] for r in rows) / n for key in ("success", "fell", "progress")}
-        won = sum(r["n"] * r["success"] for r in rows if r.get("ticks_success") is not None)
-        row["ticks_success"] = (sum(r["ticks_success"] * r["n"] * r["success"] for r in rows
-                                    if r.get("ticks_success") is not None) / won) if won else None
-        row["n"] = n
-        out[L] = row
-    return out
 
 
 def validate(gate: Gate | None, experts: Experts, sets: dict, device, batch_size: int = 600, stall_ticks: int = 200,
@@ -592,7 +472,7 @@ def validate(gate: Gate | None, experts: Experts, sets: dict, device, batch_size
         usage[g] = {"decisions": {s: float(v) / max(1, int(dec.sum())) for s, v in zip(names, dec.tolist())},
                     "ticks": {s: float(v) / max(1, int(tic.sum())) for s, v in zip(names, tic.tolist())},
                     "n_decisions": int(dec.sum()), "n_ticks": int(tic.sum())}
-    levels = {part: merge_levels(rows) for part, rows in per_level.items()}
+    levels = {part: T.merge_levels(rows) for part, rows in per_level.items()}
     groups = T.group_scores(*levels.values())
     groups = {g: groups[g] for g in T.GROUP_ORDER if g in groups}
     return {"success": T.macro_score(groups), "groups": groups, "counts": counts, "usage": usage, "per_level": levels,
@@ -761,13 +641,9 @@ def training_courses(tc: T.TrainConfig, device):
 
 
 class Collector:
-    """Rollouts of the gate in a training environment, kept as semi-MDP transitions.
-
-    Decision rows: row 0 holds the decision carried from the previous rollout (its option still running), row
-    t + 1 the decisions made at tick t. A row's transition, once its option ends, has its summed reward ``E_R``,
-    its ticks ``E_tau``, whether the episode ended (``E_done``) and then the value to bootstrap (``E_boot``: 0 or a
-    time limit's value of the final state). A carried decision keeps its slot and behaviour log-probability; its
-    input (``X``, kept raw) is normalised again and valued by the gate as it is when the next rollout starts."""
+    """Rollouts of the gate kept as semi-MDP transitions: row 0 is the decision carried from the previous rollout,
+    row t + 1 the decisions of tick t; each ends with its summed reward ``E_R``, ticks ``E_tau``, ``E_done`` and the
+    value to bootstrap ``E_boot``."""
 
     def __init__(self, env: ParkourEnv, gate: Gate, experts: Experts, features: GateFeatures, rollout: int,
                  generator: torch.Generator, shadow: RunningNorm | None = None):
@@ -897,12 +773,7 @@ class Collector:
 
 
 def ppo_update(gate: Gate, opt, b: dict, cfg: GateConfig, lr: float) -> tuple[dict, float]:
-    """PPO epochs on the completed transitions (parkour.train's update, on decisions).
-
-    The surrogate's ratio is against the stored behaviour log-probabilities. The KL that adapts the learning rate
-    and stops the update early is the policy's change since this update began (parkour.train's "policy change so
-    far"), measured against the policy at its start: for a decision carried from an earlier rollout the stored
-    log-probability is an older policy's, which would put a floor under the KL."""
+    """PPO epochs on the completed transitions; the KL for the learning rate is the change since this update began."""
     stats = {"pi_loss": 0.0, "v_loss": 0.0, "entropy": 0.0, "kl": 0.0, "kl_behaviour": 0.0, "clipfrac": 0.0}
     n = int(b["obs"].shape[0])
     nmb = max(1, min(cfg.minibatches, n))
@@ -1165,25 +1036,8 @@ def _train(cfg: GateConfig) -> Path:
 # Command line --------------------------------------------------------------------------------------------------
 
 def parse_train(argv=None) -> GateConfig:
-    ap = argparse.ArgumentParser(prog="python -m parkour.gate train", description="PPO training of the skill gate.")
-    base = GateConfig()
-    for f in dataclasses.fields(GateConfig):
-        if f.name in ("reward", "hidden"):
-            continue
-        v = getattr(base, f.name)
-        flag = "--" + f.name.replace("_", "-")
-        if isinstance(v, bool):
-            ap.add_argument(flag, action=argparse.BooleanOptionalAction, default=v)
-        else:
-            ap.add_argument(flag, type=type(v), default=v)
-    for f in dataclasses.fields(RewardConfig):
-        ap.add_argument("--reward-" + f.name, type=float, default=getattr(RewardConfig(), f.name))
-    ap.add_argument("--hidden", type=str, default=",".join(map(str, base.hidden)))
-    a = ap.parse_args(argv)
-    kw = {f.name: getattr(a, f.name) for f in dataclasses.fields(GateConfig) if f.name not in ("reward", "hidden")}
-    kw["reward"] = RewardConfig(**{f.name: getattr(a, "reward_" + f.name) for f in dataclasses.fields(RewardConfig)})
-    kw["hidden"] = tuple(int(x) for x in a.hidden.split(",") if x)
-    return GateConfig(**kw)
+    return T.parse_config(GateConfig, argv, optional_bools=True, prog="python -m parkour.gate train",
+                          description="PPO training of the skill gate.")
 
 
 def run_folder(checkpoint_path) -> Path | None:
@@ -1214,7 +1068,7 @@ def evaluate_cmd(argv=None) -> dict:
     ap.add_argument("--swap", action="store_true")
     ap.add_argument("--skills", default="", help="groups (default: the measurement's basic,advanced,extra; the ice "
                                                  "group comes with them)")
-    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--device", default=default_device())
     ap.add_argument("--batch-size", type=int, default=MEASUREMENT["batch_size"])
     ap.add_argument("--stall-ticks", type=int, default=MEASUREMENT["stall_ticks"])
     ap.add_argument("--out", default="", help="also write the result (with every course's outcome) to this file "

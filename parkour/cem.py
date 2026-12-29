@@ -3,14 +3,9 @@
     python -m parkour.cem [--iterations 40]     search every neo type of the advanced feasibility study
     python -m parkour.cem --merge-levels         add the ones it lands to the advanced levels
 
-The scripted strategy families in parkour.feasibility can only show that a
-jump is possible. For jump types none of them lands (for example double
-neos), this module runs the cross-entropy method over open-loop action
-sequences: every tick has its own yaw change (Gaussian) and its own
-probabilities of forward, strafe, jump and sprint. Each round simulates
-16,384 sequences in the batched simulator, keeps the best 5% (by whether
-they land and how close they get) and refits the distribution. Results go to
-configs/jump_cem.json and are merged into the advanced levels.
+For jump types no scripted strategy of parkour.feasibility lands (e.g. double neos), the cross-entropy method
+searches open-loop action sequences (a Gaussian yaw change and key probabilities per tick): 16,384 sequences per
+round, refit on the best 5%. Results go to configs/jump_cem.json.
 """
 from __future__ import annotations
 
@@ -25,6 +20,7 @@ from . import physics
 from .courses import JumpSpec, single_jump
 from .env import CoursePool, standing_on
 from .paths import CONFIGS
+from .model import default_device
 
 HORIZON = 32
 SAMPLES = 16384
@@ -132,7 +128,7 @@ def merge_into_levels() -> None:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--iterations", type=int, default=40)
-    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--device", default=default_device())
     ap.add_argument("--merge-levels", action="store_true",
                     help="only add the neo specs configs/jump_cem.json proves possible to configs/jump_levels_advanced.json")
     a = ap.parse_args(argv)
