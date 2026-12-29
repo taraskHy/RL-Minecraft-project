@@ -12,17 +12,17 @@ set ARGS=%ARGS% %1
 shift
 goto :collect
 :run
-if "%CMD%"=="test" %PY% -m pytest tests -q %ARGS% & exit /b
-if "%CMD%"=="train" %PY% -m parkour.train %ARGS% & exit /b
-if "%CMD%"=="sweep" %PY% scripts\sweep.py %ARGS% & exit /b
-if "%CMD%"=="feasibility" %PY% -m parkour.feasibility %ARGS% & exit /b
-if "%CMD%"=="report" %PY% -m parkour.report %ARGS% & exit /b
-if "%CMD%"=="handoff" %PY% -m parkour.handoff %ARGS% & exit /b
-if "%CMD%"=="live" %PY% -m parkour.live %ARGS% & exit /b
-if "%CMD%"=="offline" %PY% -m parkour.live --offline %ARGS% & exit /b
-if "%CMD%"=="server" %PY% -m parkour.server run %ARGS% & exit /b
-if "%CMD%"=="builder" %PY% -m parkour.builder %ARGS% & exit /b
-if "%CMD%"=="accept-eula" %PY% -m parkour.server accept-eula %ARGS% & exit /b
+if "%CMD%"=="test" (%PY% -m pytest tests -q %ARGS% & exit /b)
+if "%CMD%"=="train" (%PY% -m parkour.train %ARGS% & exit /b)
+if "%CMD%"=="sweep" (%PY% scripts\sweep.py %ARGS% & exit /b)
+if "%CMD%"=="feasibility" (%PY% -m parkour.feasibility %ARGS% & exit /b)
+if "%CMD%"=="report" (%PY% -m parkour.report %ARGS% & exit /b)
+if "%CMD%"=="handoff" (%PY% -m parkour.handoff %ARGS% & exit /b)
+if "%CMD%"=="live" (%PY% -m parkour.live %ARGS% & exit /b)
+if "%CMD%"=="offline" (%PY% -m parkour.live --offline %ARGS% & exit /b)
+if "%CMD%"=="server" (%PY% -m parkour.server run %ARGS% & exit /b)
+if "%CMD%"=="builder" (%PY% -m parkour.builder %ARGS% & exit /b)
+if "%CMD%"=="accept-eula" (%PY% -m parkour.server accept-eula %ARGS% & exit /b)
 :help
 echo Usage: run.cmd COMMAND [options]
 echo   test          run all automated checks
