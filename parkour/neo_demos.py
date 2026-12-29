@@ -2,24 +2,10 @@
 
     python -m parkour.neo_demos [--out runs/neo_demos.json] [--per-run 400] [--seeds 3]
 
-The policy almost never discovers a neo by itself: only a tiny fraction of
-action sequences land one (parkour.cem). Here the cross-entropy method
-searches directly in the policy's discrete action space (move, strafe, jump,
-sprint and one of the 7 yaw steps per tick, applied exactly as
-ParkourEnv.step does) and keeps every distinct sequence that lands, from a
-standing start anywhere on the 1x1 takeoff block.
-
-A sequence counts only if its start does not overlap a block (physics.inside_solid),
-the player never stands on top of the wall (env.on_obstacle) and never drops
-more than a block below the lower of the two platforms (the fall rule). Every
-kept sequence is replayed in ParkourEnv on the same jump followed by an easy
-platform (as in parkour.jumpeval), and only those the environment scores as
-reaching the target are written out.
-
-Layouts: the 16 single-neo layouts the continuous search landed
-(configs/jump_cem.json), on both sides of the wall, each with several seeds
-and start angles, so the demonstrations cover many start states. (The
-observation is relative to the player, so one heading is enough.)
+A cross-entropy search over the policy's discrete actions keeps every distinct sequence that lands a neo from a
+standing start on its 1x1 takeoff, never standing on the wall or falling; each is replayed in ParkourEnv and kept
+only if it reaches the target there. Layouts: the 16 single-neo layouts of configs/jump_cem.json, with several seeds
+and start angles.
 """
 from __future__ import annotations
 
@@ -34,8 +20,9 @@ import torch
 
 from . import courses as C
 from . import physics
-from .env import YAW_STEPS_DEG, CoursePool, EnvConfig, ParkourEnv, on_obstacle, standing_on
+from .env import ACTION_HEADS, CoursePool, EnvConfig, ParkourEnv, act_tick, on_obstacle, standing_on
 from .paths import CONFIGS, RUNS
+from .model import default_device
 
 HORIZON = 32
 SAMPLES = 16384
@@ -59,7 +46,6 @@ def search(course: C.Course, device, seed: int, yaw_bias: float, iterations: int
     cidx = torch.zeros(n, dtype=torch.int64, device=device)
     target = pool.centre[0, 1]
     low = min(float(pool.top[0, 0]), float(pool.top[0, 1]))
-    steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
     p = {"move": torch.tensor([0.05, 0.15, 0.8], device=device).repeat(T, 1),
          "strafe": torch.full((T, 3), 1 / 3, device=device),
          "jump": torch.tensor([0.7, 0.3], device=device).repeat(T, 1),
@@ -85,13 +71,7 @@ def search(course: C.Course, device, seed: int, yaw_bias: float, iterations: int
         land_tick = torch.full((n,), T, dtype=torch.int64, device=device)
         closest = torch.full((n,), 1e9, device=device, dtype=torch.float64)
         for t in range(T):
-            # Exactly ParkourEnv.step: turn first, then move.
-            y = s.yaw + steps[acts["yaw"][:, t]]
-            s.yaw = torch.remainder(y + math.pi, 2 * math.pi) - math.pi
-            m = acts["move"][:, t]
-            ctrl = torch.stack((m == 2, m == 0, acts["strafe"][:, t] == 0, acts["strafe"][:, t] == 2,
-                                acts["jump"][:, t] == 1, acts["sprint"][:, t] == 1), -1)
-            s = physics.simulate(pool.world, cidx, s, ctrl)
+            s = act_tick(pool.world, cidx, s, torch.stack([acts[k][:, t] for k in ACTION_HEADS], -1))
             alive &= ~on_obstacle(pool, s, cidx) & (s.pos[:, 1] > low - 1.0)
             now = standing_on(pool, s, cidx)[:, 1] & alive & ~landed
             land_tick = torch.where(now, torch.full_like(land_tick, t + 1), land_tick)
@@ -156,7 +136,7 @@ def main(argv=None):
     ap.add_argument("--per-run", type=int, default=400, help="distinct sequences kept per search")
     ap.add_argument("--seeds", type=int, default=4)
     ap.add_argument("--iterations", type=int, default=40)
-    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--device", default=default_device())
     a = ap.parse_args(argv)
     layouts = [r for r in json.loads((CONFIGS / "jump_cem.json").read_text())["specs"] if r["neo"] == 1 and r["landed"]]
     t0 = time.time()

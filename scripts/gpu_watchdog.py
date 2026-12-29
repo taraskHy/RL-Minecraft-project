@@ -4,25 +4,11 @@
     python scripts/gpu_watchdog.py --hot 60 --cool 52 --pause-while VALORANT-Win64-Shipping.exe
     python scripts/gpu_watchdog.py --resume-all     # resume anything left suspended
 
-Every ``--every`` seconds it reads the GPU temperature (nvidia-smi). Above
-``--hot`` degrees it suspends every GPU job of this project (training,
-demonstration and jump searches, planner and jump evaluations: python
-processes running parkour.train, parkour.neo_demos, parkour.neo_dagger,
-parkour.cem, parkour.planner, parkour.jumpeval, parkour.stress,
-parkour.feasibility, parkour.neo_assist, parkour.neo_skill, parkour.skills, parkour.gate, any parkour.route*, router* or
-routing* module (the routing work, docs/MISSION_ROUTING.md) or parkour.live --offline). With ``--pause-while`` (program
-names as in Task Manager's details tab) they are also suspended while any of
-those programs runs, e.g. a game, and resumed when it has closed and the GPU
-is below ``--cool``.
-Suspended processes keep all their state; nothing is lost. Below ``--cool``
-degrees it resumes them. Jobs that start while paused are suspended too.
-Live Minecraft runs are left alone: the bot plays in real time (its planner
-service, parkour.neo_assist --serve --realtime, started by
-bridge/parkour_bot.js, is not paused) and parkour.live's own process pumps the
-server's output (pausing it could stall the server). Offline runs are paused
-like any other job: parkour.live --offline (it waits for the bot, then
-compares with the simulator on the GPU) and the offline bot's planner service.
-Every pause and resume is logged with time and temperature to runs/gpu_watchdog.log.
+Every ``--every`` seconds it reads the GPU temperature (nvidia-smi). Above ``--hot`` it suspends every GPU job of
+this project (the parkour modules matched by ``GPU_JOBS``; parkour.live only offline), and below ``--cool`` resumes
+them; with ``--pause-while`` also while one of those programs runs. Suspended processes keep their state. Live
+Minecraft runs and their planner service are left alone (they play in real time). Every pause and resume is
+logged to runs/gpu_watchdog.log.
 """
 import argparse
 import ctypes

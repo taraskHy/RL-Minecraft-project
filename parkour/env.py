@@ -34,6 +34,7 @@ import torch
 from . import physics
 from .courses import LADDER_FACING, Course, MAX_PLATFORMS, path_remaining, shape_geometry
 
+ACTION_HEADS = ("move", "strafe", "jump", "sprint", "yaw")
 ACTION_DIMS = (3, 3, 2, 2, 7)  # move (back/none/forward), strafe (left/none/right), jump, sprint, yaw step
 YAW_STEPS_DEG = (-20.0, -6.0, -1.5, 0.0, 1.5, 6.0, 20.0)
 SCAN_FORWARD = tuple(-1.0 + 0.5 * i for i in range(14))
@@ -48,18 +49,15 @@ STAND_EPS = 1e-6
 OBS_LAYOUT = (("proprio", 6), ("action", 5), ("platforms", PLATFORM_SLOTS * 11),
               ("scan", len(SCAN_FORWARD) * len(SCAN_LATERAL) * 2), ("goal", 3), ("progress", 1))
 OBS_DIM = sum(n for _, n in OBS_LAYOUT)
-# Extended observation (EnvConfig.extended_obs), for policies that find the route themselves:
-# a coarse, wide block scan (one sample per block, so no 1x1 platform falls between samples)
-# and the bot's memory of its last landing spots. Appended after the standard observation.
+# Extended observation (EnvConfig.extended_obs, for policies that find the route themselves): a wide scan with one
+# sample per block and the last landing spots, appended after the standard observation.
 SCAN_FAR_FORWARD = tuple(float(i) for i in range(-4, 11))
 SCAN_FAR_LATERAL = tuple(float(i) for i in range(-6, 7))
 MEMORY_SLOTS = 3
 OBS_LAYOUT_EXT = OBS_LAYOUT + (("farscan", len(SCAN_FAR_FORWARD) * len(SCAN_FAR_LATERAL) * 2), ("memory", MEMORY_SLOTS * 4))
 OBS_DIM_EXT = sum(n for _, n in OBS_LAYOUT_EXT)
-# Water observation (EnvConfig.water_obs; parkour.water): whether the player is in water and how far the surface
-# is above the feet, then the water surface's height at each point of the standard block scan (as its floor
-# heights, NO_FLOOR where there is no water). Appended after the standard observation, so a policy of
-# OBS_DIM inputs reads its own prefix (the final policy beside a water skill).
+# Water observation (EnvConfig.water_obs): in water, the surface above the feet, and the surface height at each scan
+# point. Appended after the standard observation, so an OBS_DIM policy reads its own prefix.
 OBS_LAYOUT_WATER = OBS_LAYOUT + (("water_self", 2), ("water_scan", len(SCAN_FORWARD) * len(SCAN_LATERAL)))
 OBS_DIM_WATER = sum(n for _, n in OBS_LAYOUT_WATER)
 
@@ -72,9 +70,8 @@ class RewardConfig:
     goal: float = 10.0
     fall: float = 5.0
     time: float = 0.01
-    # Penalty for stalling (no new platform for stall_ticks). When set, a stall ends the
-    # episode as a failure instead of a bootstrapped time limit, so refusing a hard jump
-    # is no better than trying it and falling. 0 keeps the original behaviour.
+    # Penalty for a stall (no new platform for stall_ticks); when set, a stall ends the episode as a failure
+    # instead of a time limit. 0: off.
     stall: float = 0.0
 
 
@@ -85,9 +82,8 @@ class EnvConfig:
     stall_ticks: int = 200  # truncate after this long without reaching a new platform
     max_ticks: int = 3000
     reward: RewardConfig = field(default_factory=RewardConfig)
-    # "local": a fall is being more than FALL_MARGIN below platforms cp-1..cp+2 (training and all
-    # results). "remaining": below every platform from cp-1 to the goal, so dropping onto a later,
-    # lower platform (a shortcut a route planner may take) is not a fall. Evaluation only.
+    # "local": a fall is being FALL_MARGIN below platforms cp-1..cp+2 (training and all results). "remaining":
+    # below every platform from cp-1 to the goal, so a planner's drop onto a later platform is no fall.
     fall_rule: str = "local"
     extended_obs: bool = False  # add OBS_LAYOUT_EXT's far scan and landing memory
     water_obs: bool = False  # add OBS_LAYOUT_WATER's water features (not with extended_obs)
@@ -109,196 +105,172 @@ def shape_tops(device) -> torch.Tensor:
 
 
 class CoursePool:
-    """Courses packed into tensors on one device."""
+    """Courses packed into tensors on one device.
+
+    The optional grids (``ice`` with ``slime``, ``shapes``, ``water``) default to on when any course needs them; a
+    pool that will receive such courses through ``replace`` must be built with them on.
+    """
 
     def __init__(self, courses: list[Course], device, grid, ice: bool | None = None, shapes: bool | None = None,
                  compact_ice: bool = False, slime: bool | None = None, water: bool | None = None):
-        """``ice``: keep a slipperiness grid for ice platforms (default: if any course has ice; a pool
-        that will receive ice courses through ``replace`` needs True). ``shapes``: the same for shaped
-        platforms (``Course.shapes``: a collision shape grid and shape-aware tops and footprints)."""
         self.courses = courses
         self.device = device
-        p = len(courses)
-        gx, gy, gz = grid
-        solid = torch.zeros(p, gx, gy, gz, dtype=torch.bool)
-        plat = torch.zeros(p, MAX_PLATFORMS, 5, dtype=torch.int64)
-        rem = torch.zeros(p, MAX_PLATFORMS, dtype=torch.float64)
-        n = torch.zeros(p, dtype=torch.int64)
-        spawn = torch.zeros(p, 3, dtype=torch.float64)
-        spawn_yaw = torch.zeros(p, dtype=torch.float64)
-        level = torch.zeros(p, dtype=torch.int64)
+        p = self.size = len(courses)
+        if slime is None:
+            slime = any(c.slime for c in courses) if ice is None else ice
+        if ice is None:
+            ice = any(c.ice or c.slime for c in courses)
+        shape = (p, *grid)
+
+        def zeros(*size, dtype=torch.float64, fill=0):
+            return torch.full(size, fill, dtype=dtype)
+
+        # Filled on the CPU, then moved to the device.
+        solid = zeros(*shape, dtype=torch.bool)
+        self.plat = zeros(p, MAX_PLATFORMS, 5, dtype=torch.int64)
+        self.rem = zeros(p, MAX_PLATFORMS)
+        self.n = zeros(p, dtype=torch.int64)
+        self.spawn = zeros(p, 3)
+        self.spawn_yaw = zeros(p)
+        self.level = zeros(p, dtype=torch.int64)
+        self.centre = zeros(p, MAX_PLATFORMS, 3)
+        self.top = zeros(p, MAX_PLATFORMS)
+        self.foot = zeros(p, MAX_PLATFORMS, 4)  # standing area x0, x1, z0, z1 (a shape's own footprint)
+        self.extra = zeros(p, MAX_EXTRA, 3, dtype=torch.int64, fill=-10_000)  # obstacle cells, padded
+        self.slip = zeros(*shape, dtype=torch.uint8 if compact_ice else torch.float64) if ice else None
+        self.slime = zeros(*shape, dtype=torch.bool) if slime else None
+        on = any(len(c.ladders) for c in courses) if shapes is None else shapes
+        self.climb = zeros(*shape, dtype=torch.bool) if on else None  # ladders: climbable thin boxes
+        on = any(c.shapes or len(c.ladders) for c in courses) if shapes is None else shapes
+        self.shape_grid = zeros(*shape, dtype=torch.uint8) if on else None
+        on = any(len(c.water) for c in courses) if water is None else water
+        self.water = zeros(*shape, dtype=torch.int16, fill=-1) if on else None
         for i, c in enumerate(courses):
-            b = torch.as_tensor(c.blocks())
-            solid[i, b[:, 0], b[:, 1], b[:, 2]] = True
-            k = c.n
-            plat[i, :k] = torch.as_tensor(c.platforms)
-            rem[i, :k] = torch.as_tensor(path_remaining(c))
-            n[i] = k
-            spawn[i] = torch.as_tensor(c.spawn)
-            spawn_yaw[i] = c.spawn_yaw
-            level[i] = c.level
-        self.slip = None
-        if any(c.ice or c.slime for c in courses) if ice is None else ice:
-            self.slip = torch.full(solid.shape, 0 if compact_ice else physics.DEFAULT_SLIPPERINESS,
-                                   dtype=torch.uint8 if compact_ice else torch.float64)
-            for i, c in enumerate(courses):
-                self._set_ice(self.slip, i, c)
-            self.slip = self.slip.to(device)
-        self.slime = None
-        if (any(c.slime for c in courses) if ice is None else ice) if slime is None else slime:  # slime blocks bounce (and are slippery)
-            self.slime = torch.zeros(solid.shape, dtype=torch.bool)
-            for i, c in enumerate(courses):
-                self._set_slime(self.slime, i, c)
-            self.slime = self.slime.to(device)
-        self.climb = None
-        if any(len(c.ladders) for c in courses) if shapes is None else shapes:  # ladders: climbable thin boxes
-            self.climb = torch.zeros(solid.shape, dtype=torch.bool)
-            for i, c in enumerate(courses):
-                self._set_climb(self.climb, i, c)
-            self.climb = self.climb.to(device)
-        self.shape_grid = None
-        if any(c.shapes or len(c.ladders) for c in courses) if shapes is None else shapes:
-            self.shape_grid = torch.zeros(solid.shape, dtype=torch.uint8)
-            for i, c in enumerate(courses):
-                self._set_shapes(self.shape_grid, i, c)
-            self.shape_grid = self.shape_grid.to(device)
-        self.water = None
-        if any(len(c.water) for c in courses) if water is None else water:  # water cells (opt-in; physics.World(water=))
-            self.water = torch.full(solid.shape, -1, dtype=torch.int16)
-            for i, c in enumerate(courses):
-                self._set_water(self.water, i, c)
-            self.water = self.water.to(device)
-        self.world = physics.World(solid.to(device), self.slip, self.shape_grid, self.slime, self.climb, compact_ice=compact_ice,
-                                   water=self.water)
-        self.plat = plat.to(device)
-        self.rem = rem.to(device)
-        self.n = n.to(device)
-        self.spawn = spawn.to(device)
-        self.spawn_yaw = spawn_yaw.to(device)
-        self.level = level.to(device)
-        pf = self.plat.to(torch.float64)
-        self.centre = torch.stack(((pf[..., 0] + pf[..., 1] + 1) / 2, pf[..., 4] + 1, (pf[..., 2] + pf[..., 3] + 1) / 2), -1)
-        self.top = pf[..., 4] + 1
-        # Standing area of each platform: x0, x1, z0, z1 (the block faces; a shape's own footprint).
-        self.foot = torch.stack((pf[..., 0], pf[..., 1] + 1, pf[..., 2], pf[..., 3] + 1), -1)
-        for i, c in enumerate(courses):
-            self._set_geometry(i, c)
-        self.size = p
-        # Obstacle cells (walls, beams, pillars) per course, padded; standing on one ends the episode.
-        self.extra = torch.full((p, MAX_EXTRA, 3), -10_000, dtype=torch.int64, device=device)
-        for i, c in enumerate(courses):
-            self._set_extra(i, c)
+            self._set_course(solid, i, c)
+        for name in ("plat", "rem", "n", "spawn", "spawn_yaw", "level", "centre", "top", "foot", "extra",
+                     "slip", "slime", "climb", "shape_grid", "water"):
+            t = getattr(self, name)
+            if t is not None:
+                setattr(self, name, t.to(device))
+        self.world = physics.World(solid.to(device), self.slip, self.shape_grid, self.slime, self.climb,
+                                   compact_ice=compact_ice, water=self.water)
         self.version = 0  # bumped whenever a course is replaced
 
-    @staticmethod
-    def _set_ice(slip: torch.Tensor, index: int, course: Course) -> None:
-        slip[index] = 0 if slip.dtype == torch.uint8 else physics.DEFAULT_SLIPPERINESS
-        cells = torch.as_tensor(course.ice_cells(), device=slip.device)
-        if len(cells):
-            slip[index, cells[:, 0], cells[:, 1], cells[:, 2]] = 1 if slip.dtype == torch.uint8 else physics.ICE_SLIPPERINESS
-        cells = torch.as_tensor(course.slime_cells(), device=slip.device)
-        if len(cells):
-            slip[index, cells[:, 0], cells[:, 1], cells[:, 2]] = 2 if slip.dtype == torch.uint8 else physics.SLIME_SLIPPERINESS
-
-    @staticmethod
-    def _set_slime(grid: torch.Tensor, index: int, course: Course) -> None:
-        grid[index] = False
-        cells = torch.as_tensor(course.slime_cells(), device=grid.device)
-        if len(cells):
-            grid[index, cells[:, 0], cells[:, 1], cells[:, 2]] = True
-
-    @staticmethod
-    def _set_shapes(grid: torch.Tensor, index: int, course: Course) -> None:
-        grid[index] = 0
-        for k, name in course.shapes.items():
-            x0, x1, z0, z1, y = (int(v) for v in course.platforms[k])
-            grid[index, x0:x1 + 1, y, z0:z1 + 1] = physics.shape_id(name)
-        for x, y, z, f in np.asarray(course.ladders, dtype=np.int64).reshape(-1, 4):
-            grid[index, x, y, z] = physics.shape_id("ladder_" + LADDER_FACING[f])
-
-    @staticmethod
-    def _set_water(grid: torch.Tensor, index: int, course: Course) -> None:
-        grid[index] = -1
-        w = torch.as_tensor(np.asarray(course.water, dtype=np.int64).reshape(-1, 4), device=grid.device)
-        if len(w):
-            grid[index, w[:, 0], w[:, 1], w[:, 2]] = w[:, 3].to(grid.dtype)
-
-    @staticmethod
-    def _set_climb(grid: torch.Tensor, index: int, course: Course) -> None:
-        grid[index] = False
-        for x, y, z, _ in np.asarray(course.ladders, dtype=np.int64).reshape(-1, 4):
-            grid[index, x, y, z] = True
-
-    def _set_geometry(self, index: int, course: Course) -> None:
-        """Tops, footprints and centres of shaped platforms (others keep the whole-block values)."""
-        for k, name in course.shapes.items():
+    def _set_course(self, solid: torch.Tensor, i: int, course: Course) -> None:
+        """Write course ``course`` into row ``i`` of every tensor and grid (grids the pool lacks must be unused)."""
+        dev = solid.device
+        solid[i] = False
+        b = torch.as_tensor(course.blocks(), device=dev)
+        solid[i, b[:, 0], b[:, 1], b[:, 2]] = True
+        k = course.n
+        self.plat[i] = 0
+        self.plat[i, :k] = torch.as_tensor(course.platforms, device=dev)
+        self.rem[i] = 0
+        self.rem[i, :k] = torch.as_tensor(path_remaining(course), device=dev)
+        self.n[i] = k
+        self.spawn[i] = torch.as_tensor(course.spawn, device=dev)
+        self.spawn_yaw[i] = course.spawn_yaw
+        self.level[i] = course.level
+        pf = self.plat[i].to(torch.float64)
+        self.centre[i] = torch.stack(((pf[:, 0] + pf[:, 1] + 1) / 2, pf[:, 4] + 1, (pf[:, 2] + pf[:, 3] + 1) / 2), -1)
+        self.top[i] = pf[:, 4] + 1
+        self.foot[i] = torch.stack((pf[:, 0], pf[:, 1] + 1, pf[:, 2], pf[:, 3] + 1), -1)
+        for k, name in course.shapes.items():  # shaped platforms: their own top, footprint and centre
             top, x0, x1, z0, z1 = shape_geometry(name)
             q = [float(v) for v in course.platforms[k]]
-            self.top[index, k] = q[4] + top
-            self.foot[index, k] = torch.tensor((q[0] + x0, q[1] + x1, q[2] + z0, q[3] + z1), dtype=torch.float64)
-            self.centre[index, k] = torch.tensor(course.centers()[k], dtype=torch.float64)
-
-    def _set_extra(self, index: int, course: Course) -> None:
+            self.top[i, k] = q[4] + top
+            self.foot[i, k] = torch.tensor((q[0] + x0, q[1] + x1, q[2] + z0, q[3] + z1), dtype=torch.float64)
+            self.centre[i, k] = torch.tensor(course.centers()[k], dtype=torch.float64)
         e = np.asarray(course.extra, dtype=np.int64).reshape(-1, 3)
         if len(e) > MAX_EXTRA:
             raise ValueError(f"course has {len(e)} obstacle cells; MAX_EXTRA is {MAX_EXTRA}")
-        self.extra[index] = -10_000
+        self.extra[i] = -10_000
         if len(e):
-            self.extra[index, :len(e)] = torch.as_tensor(e, device=self.device)
+            self.extra[i, :len(e)] = torch.as_tensor(e, device=dev)
+        # The grids, written in place: the world reads these tensors' memory.
+        for attr, name, needed, flag in (("shape_grid", "shape", course.shapes or len(course.ladders), "shapes"),
+                                         ("climb", "climb", len(course.ladders), "shapes"),
+                                         ("slip", "ice", course.ice or course.slime, "ice"),
+                                         ("slime", "slime", course.slime, "ice"),
+                                         ("water", "water", len(course.water), "water")):
+            grid = getattr(self, attr)
+            if grid is not None:
+                _GRID_WRITERS[attr](grid, i, course)
+            elif needed:
+                raise ValueError(f"this pool has no {name} grid; build it with {flag}=True")
 
     def replace(self, index: int, course: Course) -> None:
         """Swap one course in place (pool refresh)."""
         self.courses[index] = course
-        solid = self.world.solid
-        solid[index] = False
-        b = torch.as_tensor(course.blocks(), device=self.device)
-        solid[index, b[:, 0], b[:, 1], b[:, 2]] = True
-        k = course.n
-        self.plat[index] = 0
-        self.plat[index, :k] = torch.as_tensor(course.platforms, device=self.device)
-        self.rem[index] = 0
-        self.rem[index, :k] = torch.as_tensor(path_remaining(course), device=self.device)
-        self.n[index] = k
-        self.spawn[index] = torch.as_tensor(course.spawn, device=self.device)
-        self.spawn_yaw[index] = course.spawn_yaw
-        self.level[index] = course.level
-        pf = self.plat[index].to(torch.float64)
-        self.centre[index] = torch.stack(((pf[:, 0] + pf[:, 1] + 1) / 2, pf[:, 4] + 1, (pf[:, 2] + pf[:, 3] + 1) / 2), -1)
-        self.top[index] = pf[:, 4] + 1
-        self.foot[index] = torch.stack((pf[:, 0], pf[:, 1] + 1, pf[:, 2], pf[:, 3] + 1), -1)
-        if self.shape_grid is not None:
-            self._set_shapes(self.shape_grid, index, course)  # the world reads this tensor's memory
-        elif course.shapes or len(course.ladders):
-            raise ValueError("this pool has no shape grid; build it with shapes=True")
-        if self.climb is not None:
-            self._set_climb(self.climb, index, course)
-        elif len(course.ladders):
-            raise ValueError("this pool has no climb grid; build it with shapes=True")
-        self._set_geometry(index, course)
-        self._set_extra(index, course)
-        if self.slip is not None:
-            self._set_ice(self.slip, index, course)  # the world reads this tensor's memory
-        elif course.ice or course.slime:
-            raise ValueError("this pool has no ice grid; build it with ice=True")
-        if self.slime is not None:
-            self._set_slime(self.slime, index, course)
-        elif course.slime:
-            raise ValueError("this pool has no slime grid; build it with ice=True")
-        if self.water is not None:
-            self._set_water(self.water, index, course)  # (the world reads this tensor's memory)
-        elif len(course.water):
-            raise ValueError("this pool has no water grid; build it with water=True")
+        self._set_course(self.world.solid, index, course)
         self.version += 1
 
 
-def action_to_controls(action: torch.Tensor) -> torch.Tensor:
-    """Map the agent's discrete action (B, 5) to Mineflayer's six control states.
+def _fill(grid: torch.Tensor, i: int, cells, value) -> None:
+    """Set ``grid[i]`` at the (x, y, z) ``cells`` to ``value``."""
+    cells = torch.as_tensor(cells, device=grid.device)
+    if len(cells):
+        grid[i, cells[:, 0], cells[:, 1], cells[:, 2]] = value
 
-    Returns a bool tensor (B, 6): forward, back, left, right, jump, sprint. ``move`` is 0 back, 1 none,
-    2 forward; ``strafe`` 0 left, 1 none, 2 right; the fifth component (yaw step) is applied separately.
-    """
+
+def _write_ice(slip: torch.Tensor, i: int, course: Course) -> None:
+    compact = slip.dtype == torch.uint8  # material ids instead of slipperiness values
+    slip[i] = 0 if compact else physics.DEFAULT_SLIPPERINESS
+    _fill(slip, i, course.ice_cells(), 1 if compact else physics.ICE_SLIPPERINESS)
+    _fill(slip, i, course.slime_cells(), 2 if compact else physics.SLIME_SLIPPERINESS)
+
+
+def _write_slime(grid: torch.Tensor, i: int, course: Course) -> None:
+    grid[i] = False
+    _fill(grid, i, course.slime_cells(), True)
+
+
+def _write_climb(grid: torch.Tensor, i: int, course: Course) -> None:
+    grid[i] = False
+    _fill(grid, i, np.asarray(course.ladders, dtype=np.int64).reshape(-1, 4)[:, :3], True)
+
+
+def _write_shapes(grid: torch.Tensor, i: int, course: Course) -> None:
+    grid[i] = 0
+    for k, name in course.shapes.items():
+        x0, x1, z0, z1, y = (int(v) for v in course.platforms[k])
+        grid[i, x0:x1 + 1, y, z0:z1 + 1] = physics.shape_id(name)
+    for x, y, z, f in np.asarray(course.ladders, dtype=np.int64).reshape(-1, 4):
+        grid[i, x, y, z] = physics.shape_id("ladder_" + LADDER_FACING[f])
+
+
+def _write_water(grid: torch.Tensor, i: int, course: Course) -> None:
+    grid[i] = -1
+    w = torch.as_tensor(np.asarray(course.water, dtype=np.int64).reshape(-1, 4), device=grid.device)
+    if len(w):
+        grid[i, w[:, 0], w[:, 1], w[:, 2]] = w[:, 3].to(grid.dtype)
+
+
+_GRID_WRITERS = {"slip": _write_ice, "slime": _write_slime, "climb": _write_climb, "shape_grid": _write_shapes,
+                 "water": _write_water}
+
+
+def action_to_controls(action: torch.Tensor) -> torch.Tensor:
+    """The action (B, 5) as Mineflayer's controls (B, 6): forward, back, left, right, jump, sprint (the yaw step
+    is applied separately)."""
     move, strafe, jump, sprint, _ = action.unbind(-1)
     return torch.stack((move == 2, move == 0, strafe == 0, strafe == 2, jump == 1, sprint == 1), -1)
+
+
+_YAW_STEPS = {}
+
+
+def yaw_steps(device) -> torch.Tensor:
+    """``YAW_STEPS_DEG`` in radians, as a float64 tensor on ``device``."""
+    if device not in _YAW_STEPS:
+        _YAW_STEPS[device] = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=device) * (math.pi / 180)
+    return _YAW_STEPS[device]
+
+
+def act_tick(world: physics.World, course: torch.Tensor, s: physics.PlayerState, action: torch.Tensor):
+    """One game tick of ``action`` (B, 5), as ``ParkourEnv.step`` plays it: turn by the yaw step, then move."""
+    s.yaw = torch.remainder(s.yaw + yaw_steps(action.device)[action[:, 4]] + math.pi, 2 * math.pi) - math.pi
+    return physics.simulate(world, course, s, action_to_controls(action))
 
 
 def standing_on(pool: CoursePool, s: physics.PlayerState, course: torch.Tensor) -> torch.Tensor:
@@ -327,6 +299,12 @@ def on_obstacle(pool: CoursePool, s: physics.PlayerState, course: torch.Tensor) 
     return s.on_ground & (over & level).any(dim=1)
 
 
+def facing(yaw: torch.Tensor):
+    """The player's forward (fx, fz) and right (rx, rz) unit vectors in the horizontal plane."""
+    sy, cy = torch.sin(yaw), torch.cos(yaw)
+    return -sy, -cy, cy, -sy
+
+
 class Observer:
     """Builds observations; shared by the environment and the parity tests."""
 
@@ -352,9 +330,7 @@ class Observer:
                  last_action: torch.Tensor, memory=None) -> torch.Tensor:
         n = course.shape[0]
         pos = s.pos
-        sy, cy = torch.sin(s.yaw), torch.cos(s.yaw)
-        fx, fz = -sy, -cy
-        rx, rz = cy, -sy
+        fx, fz, rx, rz = facing(s.yaw)
 
         def rel(x, z):
             dx = x - pos[:, 0:1]
@@ -400,10 +376,9 @@ class Observer:
         return torch.cat(parts, -1).to(torch.float32)
 
     def water_features(self, pool: CoursePool, course: torch.Tensor, s: physics.PlayerState) -> torch.Tensor:
-        """(N, 2 + scan points): in water (0/1) and the water surface above the feet (/ 2; 0 when dry), then
-        the water surface's height relative to the feet at each scan point (/ 3; NO_FLOOR / 3 where the scan's
-        floor levels hold no water). A surface: the highest water cell's row + 1 - its liquid height (level + 1) / 9,
-        as prismarine-physics measures it."""
+        """(N, 2 + scan points): in water, the surface above the feet (/ 2), and the surface height at each scan
+        point (/ 3; NO_FLOOR / 3 without water). A surface is the top water cell's row + 1 - (level + 1) / 9, as
+        prismarine-physics measures it."""
         n = course.shape[0]
         pos = s.pos
         npts = self.scan_a.shape[0]
@@ -428,9 +403,7 @@ class Observer:
         rows = fy[:, None] + torch.arange(2, -4, -1, device=pos.device)[None, :]  # the feet's row + 2 down to - 3
         top, found = surface(ix, iz, rows)
         above = torch.where(wet & found, (top - pos[:, 1]) / 2.0, torch.zeros_like(top))
-        sy, cy = torch.sin(s.yaw), torch.cos(s.yaw)
-        fx, fz = -sy, -cy
-        rx, rz = cy, -sy
+        fx, fz, rx, rz = facing(s.yaw)
         px = pos[:, 0:1] + self.scan_a * fx[:, None] + self.scan_b * rx[:, None]
         pz = pos[:, 2:3] + self.scan_a * fz[:, None] + self.scan_b * rz[:, None]
         sx, szz = torch.floor(px).to(torch.int64), torch.floor(pz).to(torch.int64)
@@ -443,9 +416,7 @@ class Observer:
         """Height (top of the highest block within the floor levels) and ceiling at points (a ahead, b right)."""
         n = course.shape[0]
         pos = s.pos
-        sy, cy = torch.sin(s.yaw), torch.cos(s.yaw)
-        fx, fz = -sy, -cy
-        rx, rz = cy, -sy
+        fx, fz, rx, rz = facing(s.yaw)
         px = pos[:, 0:1] + a * fx[:, None] + b * rx[:, None]
         pz = pos[:, 2:3] + a * fz[:, None] + b * rz[:, None]
         ix = torch.floor(px).to(torch.int64)
@@ -467,15 +438,11 @@ class Observer:
 
     def slots(self, s: physics.PlayerState, p: torch.Tensor, valid: torch.Tensor, is_goal: torch.Tensor,
               geometry=None) -> torch.Tensor:
-        """(N, S * 11) slot features of platforms ``p`` (N, S, 5); also used by the route planner.
-
-        ``geometry`` (footprints (N, S, 4), tops (N, S)) replaces the whole-block faces of ``p``
-        (shaped platforms)."""
+        """(N, S * 11) slot features of platforms ``p`` (N, S, 5); ``geometry`` (footprints, tops) overrides the
+        whole-block faces for shaped platforms. Also used by the route planner."""
         n = p.shape[0]
         pos = s.pos
-        sy, cy = torch.sin(s.yaw), torch.cos(s.yaw)
-        fx, fz = -sy, -cy
-        rx, rz = cy, -sy
+        fx, fz, rx, rz = facing(s.yaw)
         p = p.to(torch.float64)
         x0, x1, z0, z1 = p[..., 0], p[..., 1] + 1, p[..., 2], p[..., 3] + 1
         if geometry is not None:
@@ -528,9 +495,7 @@ class LevelSampler:
         return (sum(k for _, k in r) / n, n) if n else (None, 0)
 
     def update(self, episodes: np.ndarray, successes: np.ndarray) -> None:
-        """Add one training iteration's episode and success counts per level; advance the frontier when
-        the edge level's recent success rate reaches ``advance_at``.
-        """
+        """Add one iteration's episode and success counts per level; maybe advance the frontier."""
         for level in range(self.n_levels):
             if episodes[level] > 0:
                 r = self.recent[level]
@@ -578,7 +543,6 @@ class ParkourEnv:
         self.sampler = sampler
         torch.manual_seed(seed)
         self.obs_fn = Observer(self.device, extended=config.extended_obs, water=config.water_obs)
-        self.yaw_steps = torch.tensor(YAW_STEPS_DEG, dtype=torch.float64, device=self.device) * (math.pi / 180)
         self.no_action = torch.tensor([1, 1, 0, 0, 3], device=self.device)
         self.k_range = torch.arange(MAX_PLATFORMS, device=self.device)
         self.fall_range = torch.arange(-1, 3 if config.fall_rule == "local" else MAX_PLATFORMS, device=self.device)
@@ -591,8 +555,7 @@ class ParkourEnv:
         self.last_action = self.no_action.repeat(self.n, 1)
         self.dist = torch.zeros(self.n, dtype=torch.float64, device=self.device)
         self.ep_return = torch.zeros(self.n, dtype=torch.float64, device=self.device)
-        # Landing memory (extended observation): the last MEMORY_SLOTS spots the player landed on,
-        # newest first; a landing counts when it is at least 1 block from the newest one.
+        # Landing memory (extended observation): the last landing spots, newest first, each 1+ block apart.
         self.mem = torch.zeros(self.n, MEMORY_SLOTS, 3, dtype=torch.float64, device=self.device)
         self.mem_valid = torch.zeros(self.n, MEMORY_SLOTS, dtype=torch.bool, device=self.device)
         self.n_levels = max(int(pool.level.max().item()) + 1, sampler.n_levels if sampler else 1)
@@ -673,6 +636,17 @@ class ParkourEnv:
         self._apply_reset(torch.ones(self.n, dtype=torch.bool, device=self.device), c)
         return self.observe()
 
+    def settle(self, ticks: int) -> torch.Tensor:
+        """Simulate ``ticks`` idle ticks after a reset (the live bot stands on the start block after its teleport);
+        return the observation."""
+        if ticks:
+            idle = torch.zeros(self.n, 6, dtype=torch.bool, device=self.device)
+            for _ in range(ticks):
+                self.state = physics.simulate(self.pool.world, self.course, self.state, idle)
+            self.dist = self._distance(self.state.pos, self.course, self.cp)
+            self.reset_memory(torch.ones(self.n, dtype=torch.bool, device=self.device))
+        return self.observe()
+
     def pop_stats(self) -> np.ndarray:
         """Per-level episode statistics since the last call, shape (len(STATS), levels)."""
         out = self.stats.cpu().numpy().copy()
@@ -695,23 +669,20 @@ class ParkourEnv:
         return self.obs_fn(self.pool, self.course, self.state, self.cp, self.last_action, (self.mem, self.mem_valid))
 
     # Step ---------------------------------------------------------------------------------------------
+    def _goal(self, new_cp: torch.Tensor, last: torch.Tensor):
+        """(success, skipped or None) after the player reached ``new_cp``; a skip counts as a fall."""
+        return new_cp >= last, None
+
     def step(self, action: torch.Tensor):
-        """Advance every environment by one game tick (50 ms) with ``action`` (N, 5).
+        """Advance every environment one game tick (50 ms) with ``action`` (N, 5); finished ones restart.
 
-        Applies the yaw step, runs the physics, updates the reached platform, and computes the reward,
-        falls, stalls and goal. Finished environments are reset at once on new courses.
-
-        Returns ``(obs, reward, terminal, truncated, final_obs, info)``: ``terminal`` marks real episode ends
-        (goal, fall, or a stall when ``RewardConfig.stall`` is set), ``truncated`` time limits whose value the
-        learner bootstraps from ``final_obs`` (the observation before the reset), and ``info`` holds per-episode
-        statistics (done, success, fell, episode length and return, level, progress fraction, course index).
+        Returns ``(obs, reward, terminal, truncated, final_obs, info)``: ``terminal`` is a real end (goal, fall,
+        or a penalised stall), ``truncated`` a time limit bootstrapped from ``final_obs``, and ``info`` holds the
+        per-episode statistics.
         """
         cfg = self.cfg.reward
-        s = self.state
-        yaw = s.yaw + self.yaw_steps[action[:, 4]]
-        s.yaw = torch.remainder(yaw + math.pi, 2 * math.pi) - math.pi
-        prev_ground = s.on_ground
-        new = physics.simulate(self.pool.world, self.course, s, action_to_controls(action))
+        prev_ground = self.state.on_ground
+        new = act_tick(self.pool.world, self.course, self.state, action)
         self.state = new
         self.last_action = action
         self.ticks = self.ticks + 1
@@ -725,7 +696,7 @@ class ParkourEnv:
         new_cp = torch.maximum(self.cp, reached)
         gained = (new_cp - self.cp).to(torch.float64)
         last = self.pool.n[self.course] - 1
-        success = new_cp >= last
+        success, skipped = self._goal(new_cp, last)
 
         dist = self._distance(new.pos, self.course, new_cp)
         progress = self.dist - dist
@@ -741,6 +712,8 @@ class ParkourEnv:
             wet = in_water(self.pool, new, self.course)
             fell, obstacle = fell & ~wet, obstacle & ~wet
         fell = fell | (obstacle & ~success)
+        if skipped is not None:
+            fell = fell | skipped
 
         self.stall = torch.where(gained > 0, torch.zeros_like(self.stall), self.stall + 1)
         truncated = ((self.stall >= self.cfg.stall_ticks) | (self.ticks >= self.cfg.max_ticks)) & ~success & ~fell
@@ -763,6 +736,52 @@ class ParkourEnv:
         info = {"done": done, "success": success & done, "fell": fell, "truncated": truncated,
                 "ep_len": self.ticks, "ep_return": self.ep_return, "level": level, "progress_frac": frac,
                 "course": self.course}
+        if skipped is not None:
+            info["skipped"] = skipped
         self._apply_reset(done, self._sample_courses(self.n))
         obs = self.observe()
         return obs, reward.to(torch.float32), terminal, truncated & ~stalled, final_obs, info
+
+
+class FirstEpisode:
+    """The outcome of every environment's first episode, the one evaluations score."""
+
+    def __init__(self, n: int, device):
+        self.finished = torch.zeros(n, dtype=torch.bool, device=device)
+        self.success = torch.zeros_like(self.finished)
+        self.fell = torch.zeros_like(self.finished)
+        self.length = torch.zeros(n, dtype=torch.int64, device=device)
+        self.progress = torch.zeros(n, dtype=torch.float64, device=device)
+
+    def record(self, info: dict) -> torch.Tensor:
+        """Take one ``ParkourEnv.step``'s ``info``; return the rows whose first episode ended in it."""
+        first = info["done"] & ~self.finished
+        self.success |= first & info["success"]
+        self.fell |= first & info["fell"]
+        self.length = torch.where(first, info["ep_len"], self.length)
+        self.progress = torch.where(first, info["progress_frac"], self.progress)
+        self.finished |= info["done"]
+        return first
+
+    def arrays(self):
+        """(success, fell, length, progress) as numpy arrays."""
+        return tuple(t.cpu().numpy() for t in (self.success, self.fell, self.length, self.progress))
+
+    def results(self, levels: torch.Tensor, ticks_success: bool = True, progress: bool = True) -> dict:
+        """Overall success, per-level means and per-course outcomes (``levels``: each row's course level)."""
+        lv = levels.cpu().numpy()
+        s, f, ln, pr = self.arrays()
+        per_level = {}
+        for L in sorted(set(lv.tolist())):
+            m = lv == L
+            row = {"success": float(s[m].mean()), "fell": float(f[m].mean())}
+            if progress:
+                row["progress"] = float(pr[m].mean())
+            if ticks_success:
+                row["ticks_success"] = float(ln[m & s].mean()) if (m & s).any() else None
+            row["n"] = int(m.sum())
+            per_level[int(L)] = row
+        per_course = {"success": s.tolist(), "fell": f.tolist(), "ticks": ln.tolist()}
+        if progress:
+            per_course["progress"] = pr.tolist()
+        return {"success": float(s.mean()), "per_level": per_level, "per_course": per_course}

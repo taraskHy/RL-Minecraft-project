@@ -2,9 +2,7 @@
 
     python -m parkour.stress --checkpoint runs/NAME/checkpoints/best.pt --out results/stress.json
 
-Each condition generates 100 new courses per difficulty level (seed family 3,
-disjoint from training and from the main test set) and plays them with the
-deterministic policy in the simulator:
+Each condition plays 100 new courses per level (seed family 3) with the deterministic policy in the simulator:
 
   standard        10 jumps, turns 25%, start facing within 60 degrees (the test distribution)
   long            15 jumps (training used 5 to 12)
@@ -22,11 +20,10 @@ import math
 from pathlib import Path
 
 import numpy as np
-import torch
 
 from . import courses as C
 from .env import CoursePool
-from .live import load_model
+from .model import default_device, load_model
 from .train import evaluate
 
 CONDITIONS = {
@@ -62,7 +59,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--per-level", type=int, default=100)
     a = ap.parse_args(argv)
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    dev = default_device()
     model = load_model(Path(a.checkpoint), dev)
     levels = C.load_levels()
     res = {"checkpoint": str(a.checkpoint), "per_level": a.per_level, "conditions": {}}

@@ -19,9 +19,8 @@ import sys
 import time
 from pathlib import Path
 
-import torch
 
-from .live import load_model
+from .model import default_device, load_model
 from .paths import BRIDGE, NODE, ROOT
 from .server import COMMAND_BLOCKS as BUILDER_PROPERTIES  # the panel's command blocks (the live runs' server keeps them off)
 
@@ -39,13 +38,13 @@ def run(argv=None) -> None:
     a = ap.parse_args(argv)
     out = Path(a.out or ROOT / "runs" / time.strftime("builder-%Y%m%d-%H%M%S")).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    dev = default_device()
     load_model(Path(a.checkpoint), dev).export(out / "policy.json", {"checkpoint": str(a.checkpoint)})
     load_model(Path(a.skill), dev).export(out / "skill.json", {"checkpoint": str(a.skill)})
     from .planner import PlannerConfig
-    from .route_policy import load_router
+    from .route_policy import load_router, router_fill
     load_router(Path(a.router), dev).export(out / "router.json", {"checkpoint": str(a.router)})
-    fill = torch.load(a.router, map_location="cpu", weights_only=False)["config"].get("fill", "greedy")
+    fill = router_fill(a.router)
     planner = {**dataclasses.asdict(PlannerConfig()), "router": str(out / "router.json"), "fill": fill, "blocked": "keep"}
     (out / "session.json").write_text(json.dumps({"checkpoint": a.checkpoint, "skill": a.skill, "router": a.router,
                                                    "planner": planner}, indent=1))

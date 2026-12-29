@@ -2,22 +2,13 @@
 
     python -m parkour.route_train --run route-a --iterations 600
 
-The jumper is the final policy, frozen and deterministic (as on the bot). Each tick the jumper acts in
-ParkourEnv with its platform slots filled by parkour.route_env; at every route decision the route
-policy samples the next platform. A transition runs from one decision of a row to its next one (or
-the end of the episode); its reward is the environment's own reward summed over those ticks with
-discount ``gamma`` per tick, minus ``trunc_penalty`` when the episode ends by the stall or time limit
-(the evaluation counts those as failures). Advantages use GAE over decisions with discount
-``gamma ** ticks``.
+The jumper is the final policy, frozen and deterministic. The route policy picks the next platform at every route
+decision; a transition runs to the row's next decision, with the environment's reward discounted per tick (minus
+``trunc_penalty`` at a stall or time limit) and GAE over decisions (discount ``gamma ** ticks``).
 
-Optional imitation (``--bc-coef``): a cross-entropy loss towards the course's next platform (the
-selectable token whose course index is the smallest above the player's progress). The course is
-used for the reward and this training signal only; it is never an input. ``--bc-decay`` lowers the
-weight linearly to ``--bc-floor`` (default 0) by ``--bc-until``. With ``--fill policy`` the slots after
-the chosen platform are the route policy's own argmax from it; ``--fill-bc`` trains those steps by
-imitation of the course's next platform after the one they extend (their actions are not PPO actions).
-
-Checkpoints are chosen on the validation families (2 standard, 5 obstacles), never on test.
+``--bc-coef`` adds imitation of the course's next platform (the course is never an input); ``--fill policy`` fills
+the later slots with the router's own argmax (``--fill-bc`` trains those by imitation). Checkpoints are chosen on
+the validation families (2, 5).
 """
 from __future__ import annotations
 
@@ -34,7 +25,7 @@ import torch
 
 from . import courses as C
 from .env import CoursePool, EnvConfig, ParkourEnv
-from .live import load_model
+from .model import load_model
 from .planner import PlannerConfig
 from .route_env import RouteConfig, RouteRunner, RouteTables, evaluate_routed, next_on_course
 from .route_policy import RoutePolicy
@@ -115,9 +106,8 @@ def validation_pools(per_level: int, device):
 
 
 def router_choosers(net: RoutePolicy, deterministic: bool):
-    """The two callbacks the routed evaluation uses: ``choose`` (a route decision, with its log-probability
-    and value) and ``fill`` (the argmax pick used to fill the remaining platform slots).
-    """
+    """The routed evaluation's callbacks: ``choose`` (a decision, its log-probability and value) and ``fill``
+    (the argmax pick for the remaining slots)."""
     def choose(feats, ok, inview):
         a, logp, v = net.act(feats, ok, inview, deterministic=deterministic)
         return a, (logp, v)
@@ -235,9 +225,7 @@ def oracle_label(cidx: torch.Tensor, ok: torch.Tensor, cp: torch.Tensor) -> torc
 
 
 def train(cfg: RouteTrainConfig) -> Path:
-    """Run PPO for the router and return the run directory (runs/NAME). One transition per route decision
-    (semi-MDP): the reward is accumulated, discounted per tick, until the next decision.
-    """
+    """Run PPO for the router; return the run directory (runs/NAME)."""
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
     dev = cfg.device
@@ -376,9 +364,7 @@ def train(cfg: RouteTrainConfig) -> Path:
 
 
 def update(net, opt, b, cfg: RouteTrainConfig, bc_w: float, fb: dict | None = None) -> dict:
-    """PPO epochs over one iteration's route decisions (plus optional behaviour-cloning losses); returns the mean
-    losses.
-    """
+    """PPO epochs over one iteration's route decisions (plus behaviour cloning); return the mean losses."""
     stats = {"pi": 0.0, "v": 0.0, "ent": 0.0, "kl": 0.0, "bc": 0.0, "bc_acc": 0.0, "fill": 0.0, "fill_acc": 0.0, "updates": 0}
     if b is None or b["r"].shape[0] < 64:
         return stats
