@@ -152,17 +152,17 @@ between the markers.
 
 <!-- BEGIN AUTO-SNAPSHOT: written by `python -m parkour.handoff`; edits inside are overwritten -->
 
-Generated on top of commit `501d12c` (2026-12-29 21:25, branch `cleanup/project-docs`): Summarize experiment methods and remove notification metadata from archived comparisons
+Generated on top of commit `0506e8a` (2026-12-29 21:26, branch `cleanup/project-docs`): Streamline setup, experiment notes and module documentation
 
 | Document | Last change | Commits since |
 | --- | --- | --- |
 | `HANDOFF.md` | updated together with this snapshot | 0 |
-| `TEAM_STATUS.md` | updated together with this snapshot | 0 |
-| `README.md` | updated together with this snapshot | 0 |
-| `docs/design.md` | updated together with this snapshot | 0 |
-| `docs/report_draft.md` | `8e857ab` 2026-12-29 21:25 | 2 |
-| `results/README.md` | `501d12c` 2026-12-29 21:25 | 0 |
-| `results/DATA.md` | `501d12c` 2026-12-29 21:25 | 0 |
+| `TEAM_STATUS.md` | `0506e8a` 2026-12-29 21:26 | 0 |
+| `README.md` | `0506e8a` 2026-12-29 21:26 | 0 |
+| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 0 |
+| `docs/report_draft.md` | `8e857ab` 2026-12-29 21:25 | 3 |
+| `results/README.md` | `501d12c` 2026-12-29 21:25 | 1 |
+| `results/DATA.md` | `501d12c` 2026-12-29 21:25 | 1 |
 
 <!-- snapshot data: compared by `python -m parkour.handoff --check` -->
 
