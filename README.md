@@ -24,6 +24,14 @@ matching the simulator on every course in that sample.
    [live bot](bridge/parkour_bot.js) uses Mineflayer on a local server.
    Server commands build and reset courses. During play the bot uses movement controls.
 
+## Why PPO?
+
+A jump can fail if the bot takes off one tick too late. Proximal policy
+optimization (PPO) lets us train on each batch several times. Its clipping
+rule discourages large changes in the probability of jumping at a given
+tick. We collect the fresh data PPO needs each iteration by running
+[16,384 simulations in parallel](results/runs/main-g995/config.json).
+
 ## Results
 
 The final checkpoint is `obstacles-g995` iteration 699, selected on validation.

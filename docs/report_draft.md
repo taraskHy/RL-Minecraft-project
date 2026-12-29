@@ -125,12 +125,18 @@ The fall limit is one block below the lowest platform top from *k*−1 to
 2,400 ticks allowed by the stall rule on 12 jumps. Section 7.7 tests a
 terminal stall penalty.
 
-**Algorithm.** Continuous motion and varied layouts make a table of states
-impractical. PPO (Schulman et al., 2017) trains a policy with five discrete
-action heads and limits the size of updates while reusing parallel rollouts.
-Generalised advantage estimation (Schulman et al., 2016) with λ = 0.95
-balances bias and variance. The default discount is 0.99, raised to 0.995
-for the final policy.
+**Why PPO?** A small change in jump timing can turn a landing into a fall.
+We chose PPO (Schulman et al., 2017) because its clipped objective
+discourages large changes in action probabilities as we train for several
+epochs on each batch. PPO needs fresh experience after each update.
+Simulating thousands of courses in parallel on the GPU makes that practical.
+
+Continuous motion and varied layouts make a table of states impractical.
+The actor uses five discrete action heads to represent 252 combinations.
+Generalised advantage estimation (Schulman et al., 2016) helps credit
+earlier actions, such as starting a sprint, for a later landing. We used
+λ = 0.95 to balance bias and variance and raised the default discount
+from 0.99 to 0.995 for the final policy.
 
 Separate actor and critic networks use standardised observations and
 512, 256 and 128 hidden units with ELU activations. Each update uses 16,384
