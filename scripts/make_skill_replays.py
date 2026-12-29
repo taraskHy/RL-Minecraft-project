@@ -3,10 +3,10 @@
     python scripts/make_skill_replays.py courses OUT.json
     python scripts/make_skill_replays.py page OUT.html --set COURSES RUN_DIR [RUN_DIR ...] [--set COURSES RUN_DIR ...]
 
-To rebuild the page, run the following as one command from the repository root.
+To rebuild the skill viewer, run this as one command from the repository root.
 Each --set accepts the archived runs or uncompressed parkour.live output.
 
-    python scripts/make_skill_replays.py page results/skill_replays.html
+    python scripts/make_skill_replays.py page runs/skill-replays-fragment.html
         --set results/games/skill-replays-courses-65.json
               results/games/skill-replays-live-65 results/games/skill-replays-offline-65
         --set results/games/skill-replays-courses-neo.json
@@ -14,6 +14,10 @@ Each --set accepts the archived runs or uncompressed parkour.live output.
               results/games/skill-replays-neo-planner-live results/games/skill-replays-neo-planner-offline
         --set results/games/skill-replays-courses-untrained.json
               results/games/skill-replays-untrained-live results/games/skill-replays-untrained-offline
+
+Then wrap the fragment for the showcase and standalone viewing.
+
+    python scripts/artifact_subpage.py runs/skill-replays-fragment.html results/replays.html
 
 The combined policy (combined-distill, iteration 899) plays all 89 courses
 offline and on a server. The final policy with the planner also plays the
@@ -980,6 +984,7 @@ def cmd_page(a) -> None:
     assert template.count("__REPLAY_DATA__") == 1
     html = template.replace("__REPLAY_DATA__", data)
     assert len(html.encode("utf-8")) < 16_000_000, "the page must stay under 16 MB"
+    a.out.parent.mkdir(parents=True, exist_ok=True)
     with open(a.out, "w", encoding="utf-8", newline="\n") as f:  # the same bytes on every platform
         f.write(html)
 

@@ -153,16 +153,16 @@ between the markers.
 
 <!-- BEGIN AUTO-SNAPSHOT: written by `python -m parkour.handoff`; edits inside are overwritten -->
 
-Generated on top of commit `32f24bb` (2026-12-29 22:10, branch `cleanup/project-docs`): Prune superseded submission files and repair report and replay links
+Generated on top of commit `6a85e31` (2026-12-29 22:13, branch `cleanup/project-docs`): Rebuild the advanced and ice viewer from verified local recordings when the export revision is missing
 
 | Document | Last change | Commits since |
 | --- | --- | --- |
-| `HANDOFF.md` | `32f24bb` 2026-12-29 22:10 | 0 |
-| `TEAM_STATUS.md` | `8185f1f` 2026-12-29 21:41 | 4 |
-| `README.md` | `709f700` 2026-12-29 21:45 | 2 |
-| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 8 |
-| `docs/report_draft.md` | `6f31d2e` 2026-12-29 21:44 | 3 |
-| `results/README.md` | `501d12c` 2026-12-29 21:25 | 9 |
+| `HANDOFF.md` | updated together with this snapshot | 0 |
+| `TEAM_STATUS.md` | `8185f1f` 2026-12-29 21:41 | 5 |
+| `README.md` | `709f700` 2026-12-29 21:45 | 3 |
+| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 9 |
+| `docs/report_draft.md` | `6f31d2e` 2026-12-29 21:44 | 4 |
+| `results/README.md` | `501d12c` 2026-12-29 21:25 | 10 |
 | `results/DATA.md` | updated together with this snapshot | 0 |
 
 <!-- snapshot data: compared by `python -m parkour.handoff --check` -->
@@ -244,11 +244,6 @@ Simulator, held-out test set. "Picked" is the validation-selected checkpoint (`b
 | `neo-dagger2` | 499 | 0.26 | 299 | 86.2 | 86.7 | 87.3 | 83.3 |
 | `neo-dagger3` | 499 | 0.26 | 449 | 85.7 | 86.4 | 87.1 | 84.4 |
 | `neo-dagger4` | 499 | 0.26 | 199 | 85.2 | 86.1 | - | - |
-| `neo-skill-a1` | 499 | 0.26 | 499 | 94.2 | - | - | - |
-| `neo-skill-a2` | 499 | 0.26 | 499 | 94.2 | - | - | - |
-| `neo-skill-a3` | 499 | 0.26 | 499 | 92.8 | - | - | - |
-| `neo-skill-a4` | 499 | 0.26 | 499 | 94.5 | - | - | - |
-| `neo-skill-a5` | 499 | 0.26 | 499 | 93.3 | - | - | - |
 | `neo-skill-d1` | 499 | 0.26 | 499 | 89.8 | 91.5 | - | - |
 | `neo-skill-d2` | 499 | 0.26 | 499 | 91.3 | 89.4 | - | - |
 | `neo-skill-d3` | 499 | 0.26 | 499 | 89.0 | 88.9 | - | - |
@@ -291,7 +286,6 @@ Simulator, held-out test set. "Picked" is the validation-selected checkpoint (`b
 
 | Folder | Where | Checkpoint | Completed | Simulator, same courses | Same outcome |
 | --- | --- | --- | --- | --- | --- |
-| `cheat-check` | offline (prismarine-physics, no server) | `runs/neo-ck.pt` | 0/1 | 0.0 | 100.0 |
 | `combined-obstacles-live` | live (Minecraft 1.21.4 server) | `results/combined_policy.pt` | 59/60 | 98.3 | 100.0 |
 | `combined-obstacles-offline` | offline (prismarine-physics, no server) | `results/combined_policy.pt` | 59/60 | 98.3 | 100.0 |
 | `combined-stone-live` | live (Minecraft 1.21.4 server) | `results/combined_policy.pt` | 59/60 | 98.3 | 100.0 |
@@ -315,9 +309,6 @@ Simulator, held-out test set. "Picked" is the validation-selected checkpoint (`b
 | `film-tour-1028-024805` | live (Minecraft 1.21.4 server) | `results/final_policy.pt` | 1/1 | 100.0 | 100.0 |
 | `film-tour-1031-033109` | live (Minecraft 1.21.4 server) | `results/final_policy.pt` | 1/1 | 100.0 | 100.0 |
 | `film-tour-1031-052024` | live (Minecraft 1.21.4 server) | `results/final_policy.pt` | 1/1 | 100.0 | 100.0 |
-| `final-offline` | offline (prismarine-physics, no server) | `runs/obstacles-ft/checkpoints/best.pt` | 59/60 | 98.3 | 100.0 |
-| `final-offline-obstacles` | offline (prismarine-physics, no server) | `runs/obstacles-ft/checkpoints/best.pt` | 58/60 | 96.7 | 100.0 |
-| `final-showcase` | offline (prismarine-physics, no server) | `runs/obstacles-ft/checkpoints/best.pt` | 3/3 | 100.0 | 100.0 |
 | `live-final` | live (Minecraft 1.21.4 server) | `results/final_policy.pt` | 59/60 | 98.3 | 100.0 |
 | `live-final-obstacles` | live (Minecraft 1.21.4 server) | `results/final_policy.pt` | 58/60 | 96.7 | 100.0 |
 | `live-rainbow-test` | live (Minecraft 1.21.4 server) | `results/final_policy.pt` | 3/4 | 75.0 | 100.0 |
@@ -327,18 +318,12 @@ Simulator, held-out test set. "Picked" is the validation-selected checkpoint (`b
 | `live2-obstacles` | live (Minecraft 1.21.4 server) | `results/final_policy.pt` | 58/60 | 96.7 | 100.0 |
 | `live2-showcase` | live (Minecraft 1.21.4 server) | `results/final_policy.pt` | 3/4 | 75.0 | 100.0 |
 | `neo-assist-offline-all-brake` | offline (prismarine-physics, no server) | `results/final_policy.pt` | 25/31 | 80.6 | 100.0 |
-| `neo-full` | offline (prismarine-physics, no server) | `runs/neo-ck.pt` | 1/31 | 3.2 | 100.0 |
 | `neo-live-final` | live (Minecraft 1.21.4 server) | `runs/neo-dagger3/checkpoints/best.pt` | 11/31 | 35.5 | 100.0 |
 | `neo-offline-final` | offline (prismarine-physics, no server) | `runs/neo-dagger3/checkpoints/best.pt` | 11/31 | 35.5 | 100.0 |
-| `neo-preview__bot` | offline (prismarine-physics, no server) | `runs/advanced-preview.pt` | 0/13 | 0.0 | 100.0 |
 | `noroute-live` | live (Minecraft 1.21.4 server) | `runs/noroute-v2/checkpoints/best.pt` | 55/60 | 91.7 | 100.0 |
 | `noroute-live-obstacles` | live (Minecraft 1.21.4 server) | `runs/noroute-v2/checkpoints/best.pt` | 37/60 | 61.7 | 100.0 |
 | `noroute-offline` | offline (prismarine-physics, no server) | `runs/noroute-v2/checkpoints/best.pt` | 55/60 | 91.7 | 100.0 |
 | `noroute-offline-obstacles` | offline (prismarine-physics, no server) | `runs/noroute-v2/checkpoints/best.pt` | 37/60 | 61.7 | 100.0 |
-| `offline-final` | offline (prismarine-physics, no server) | `runs/main-s0/checkpoints/latest.pt` | 58/60 | 96.7 | 100.0 |
-| `offline-showcase` | offline (prismarine-physics, no server) | `runs/main-s0/checkpoints/best.pt` | 3/3 | 100.0 | 100.0 |
-| `offline-showcase-final` | offline (prismarine-physics, no server) | `runs/main-s0/checkpoints/latest.pt` | 3/3 | 100.0 | 100.0 |
-| `offline-test` | offline (prismarine-physics, no server) | `runs/main-s0/checkpoints/best.pt` | 28/30 | 93.3 | 100.0 |
 | `planner-live` | live (Minecraft 1.21.4 server) | `results/final_policy.pt` | 52/60 | 86.7 | 100.0 |
 | `planner-live-obstacles` | live (Minecraft 1.21.4 server) | `results/final_policy.pt` | 53/60 | 88.3 | 100.0 |
 | `planner-offline` | offline (prismarine-physics, no server) | `results/final_policy.pt` | 52/60 | 86.7 | 100.0 |
@@ -389,7 +374,6 @@ Simulator, held-out test set. "Picked" is the validation-selected checkpoint (`b
 | `skill-replays-neo-network-offline` | offline (prismarine-physics, no server) | `results/combined_policy.pt` | 7/16 | 43.8 | 100.0 |
 | `skill-replays-neo-planner-live` | live (Minecraft 1.21.4 server) | `results/final_policy.pt` | 13/16 | 81.2 | 100.0 |
 | `skill-replays-neo-planner-offline` | offline (prismarine-physics, no server) | `results/final_policy.pt` | 13/16 | 81.2 | 100.0 |
-| `skill-replays-offline` | offline (prismarine-physics, no server) | `results/combined_policy.pt` | 40/45 | 88.9 | 100.0 |
 | `skill-replays-offline-65` | offline (prismarine-physics, no server) | `results/combined_policy.pt` | 59/65 | 90.8 | 100.0 |
 | `skill-replays-untrained-live` | live (Minecraft 1.21.4 server) | `results/combined_policy.pt` | 6/8 | 75.0 | 100.0 |
 | `skill-replays-untrained-offline` | offline (prismarine-physics, no server) | `results/combined_policy.pt` | 6/8 | 75.0 | 100.0 |
