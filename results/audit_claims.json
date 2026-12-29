@@ -1,5 +1,5 @@
 {
- "method": "Workflow audit-results-claims (28 October 2026): agents extracted every number and factual claim from TEAM_STATUS.md, README.md, HANDOFF.md, results/showcase.html, docs/report_draft.md and docs/design.md, checked them against the data files in batches, and two skeptics re-checked every claim flagged wrong. Fixed in commit ed915f0.",
+ "method": "On 28 October 2026, claims in the six documents below were checked against archived data. Each flagged claim received two further checks. Corrections are in commit ed915f0.",
  "per_segment": [
   {
    "segment": "TEAM_STATUS.md (whole file)",

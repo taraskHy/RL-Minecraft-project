@@ -36,7 +36,7 @@ ARMS = {
     "uniform": ("no curriculum (levels uniform)", ["uniform-s0", "uniform-s1", "uniform-s2"]),
     "noroute": ("platform positions hidden: block scan + goal only", ["noroute-s0", "noroute-s1", "noroute-s2"]),
 }
-# Reference categorical palette (dataviz skill), fixed order.
+# Keep series colors consistent across figures.
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
 SURFACE, INK, INK2, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 
@@ -407,7 +407,7 @@ def new_abilities(out: Path) -> list:
 
 
 def learned_router(out: Path) -> list:
-    """The learned router of pull request #2 (the teammate's PC), from results/routing/."""
+    """Compare the learned router with the greedy planner using results/routing/."""
     r = out / "routing"
     sets = [("validation", "standard, family 2", r / "router_validation_route-full-f_it29_standard.json"),
             ("validation", "obstacles, family 5", r / "router_validation_route-full-f_it29_obstacles.json"),
@@ -416,11 +416,10 @@ def learned_router(out: Path) -> list:
     paired = {"validation": r / "router_validation_route-full-f_it29_paired.json", "test, played once": r / "router_test_paired.json"}
     if not all(f.exists() for _, _, f in sets) or not all(f.exists() for f in paired.values()):
         return []
-    lines = ["## Without the course list: learned router (pull request #2, the teammate's PC)", "",
-             "A route policy trained with PPO plus imitation of the course's next platform (a training signal, never an input)",
-             "picks each platform among the greedy planner's candidates; the final policy jumps, unchanged",
-             "(`results/routing/router_policy.pt`, run `route-full-f` iteration 29, frozen by a rule on validation). Simulator,",
-             "fall rule `local`; the training runs and the rule are in `results/routing/README.md`.", "",
+    lines = ["## Learned routing without a course list", "",
+             "The [router](routing/README.md) learns from PPO and imitation. Course order supplies training labels.",
+             "At inference, the router selects a candidate from the greedy planner and the final policy jumps.",
+             "Simulator results use the local fall rule and `route-full-f` iteration 29, selected on validation.", "",
              "| Set | Courses | Course list given | Greedy planner | Learned router | Router minus planner [95% CI] | McNemar p |",
              "| --- | --- | --- | --- | --- | --- | --- |"]
     for split, label, f in sets:
@@ -459,14 +458,12 @@ def neo_routing(out: Path) -> list:
     if not all(runs["D"]):
         del runs["D"]
     count = lambda r: f"{r['completed_neo_done']} ({r['completed']})"
-    lines = ["## Neo courses without the course list: the neo planner with the learned router (pull requests #3 and #4)", "",
-             "With `RouteConfig(blocked=\"plan\")` a platform the router picks behind a wall is a neo: the neo planner searches the",
-             "jump from the bot's exact state to that platform; lever C (`plan_on`) also plans every later decision while plans",
-             "land" + ("; lever D (`plan_ahead`) also plans a decision whose later route slots cross a wall, the one or two jumps"
-                       " that lead to it" if "D" in runs else "")
-             + ". Candidates and levers chosen on validation by rules written before their runs; simulator, CPU. Counts are",
-             "courses completed with the neo done as a neo (plain completions in brackets), of 320 single-neo courses;",
-             "the details, the rules and where the courses are lost are in `results/neo_routing/README.md`.", "",
+    lines = ["## Learned routing with a neo planner", "",
+             'With `RouteConfig(blocked="plan")`, the planner searches for a jump when a wall blocks the chosen path.',
+             "C (`plan_on`) continues planning after successful jumps."
+             + (" D (`plan_ahead`) also plans the one or two jumps leading to a wall." if "D" in runs else ""),
+             "Each CPU simulation uses 320 single-neo courses. Strict finishes require the takeoff and target in order.",
+             "Plain completions appear in parentheses. See [selection rules and failures](neo_routing/README.md).", "",
              "| Setting | Validation, search seed 0 | Seed 1 | Seed 2 | Mean |", "| --- | --- | --- | --- | --- |"]
     for k, label in (("A", "A: the course-list planner's levers"), ("B", "B: A with a bigger neo search"),
                      ("C", "C: A plus `plan_on` (rule 3's choice)"),
@@ -514,14 +511,12 @@ def neo_skill(out: Path) -> list:
     if not runs:
         return []
     count = lambda r: f"{r['completed_neo_done']} ({r['completed']})"  # noqa: E731
-    lines = ["## Single neos without the search: the neo skill (simulator; HANDOFF.md section 3, rules of 31 Oct)", "",
-             "A second network, the neo skill, plays each neo's block, from the first landing on the platform before the",
-             "takeoff to the first landing on the platform after the target; the final policy plays every other jump, and the",
-             "course list's neo detector is the switch, a fixed gate (`parkour.neo_assist --off --skill`). No search runs. The",
-             "skill is trained with PPO on the block alone (`train.py --segments`), every episode starting in the exact state",
-             "in which the final policy first stands on the block's first platform of a training single-neo course (families",
-             "60-69). Strict counts (completed with the neo done) of the 320 validation courses (family 40), CPU, for every",
-             "snapshot measured:", "", "| Run | Snapshots (updates: strict count) | Best |", "| --- | --- | --- |"]
+    lines = ["## Single neos without search (simulator)", "",
+             "The neo skill takes over one platform before the takeoff and returns control one platform after the target.",
+             "`parkour.neo_assist --off --skill` uses the course list to trigger the switch. PPO training starts from",
+             "the final policy's arrival states on families 60–69. The table counts strict completions on 320 CPU",
+             "validation courses (family 40).", "",
+             "| Run | Snapshots (updates: strict count) | Best |", "| --- | --- | --- |"]
     for name in sorted(runs):
         pts = sorted(runs[name])
         best = max(pts, key=lambda p: (p[1], -p[0]))
@@ -582,13 +577,11 @@ def two_neos(out: Path) -> list:
     name = lambda r: f"`{r['skill']}`" + (f" (then sha1 `{r['skill_sha1']}`)" if r["skill"].startswith("results/") else "")  # noqa: E731
     plan = {r.get("run_id"): r for r in read(out / "neo" / "assist_validation.jsonl") + read(out / "neo" / "assist_test.jsonl")}
     count = lambda r: f"{r['completed_neo_done']} ({r['completed']})"  # noqa: E731
-    lines = ["## Courses with two neos (simulator; HANDOFF.md section 3, rules of 1 Nov)", "",
-             "320 courses per family, 10 jumps, two of the 32 single-neo types: back to back (the first neo's 1x1 target is",
-             "the second's takeoff) in 128, one jump apart in 128, two apart in 64 (`neo_assist.two_neo_courses`; families 52",
-             "validation, 53 test). The neo skill plays the merged block (`neo_skill.merged_block`), from the platform before",
-             "the first takeoff to the one after the second target. It was trained further on two-neo blocks (runs t1: single-",
-             "and two-neo blocks in turn; t2: two-neo blocks), every snapshot played on family 52 and on single-neo family 40;",
-             "chosen: the most on 52 among those with at least 280 on 40. Strict counts (both neos done as neos), CPU:", "",
+    lines = ["## Two neos per course (simulator)", "",
+             "Each family has 320 ten-jump courses. The two neos are consecutive on 128 courses, one jump apart on",
+             "128 and two jumps apart on 64. One skill handles both neos. Run t1 alternated single and paired neos.",
+             "Run t2 used pairs only. We maximized strict validation finishes on family 52 among checkpoints scoring",
+             "at least 280/320 on family 40. Family 53 is the test set. Strict finishes require both neos in order.", "",
              "| Skill | Family 52 (two neos) | Family 40 (one neo) |", "| --- | --- | --- |"]
     for r in val:
         lines.append(f"| {name(r)} | {count(r)} | {single.get(r['skill_sha1'], '-')} |")
@@ -646,11 +639,11 @@ def slime_posts(out: Path) -> list:
         return []
     alone = [r for r in val if r.get("set") in ("slime", "posts") and not r.get("assist")]
     planner = {r.get("run_id"): r for r in val + test if r.get("set") in ("slime", "posts") and r.get("assist")}
-    lines = ["## Slime-heavy and post-heavy courses (simulator; HANDOFF.md section 3, rules of 1 Nov 19:21:21)", "",
-             "320 courses per family, 8 jump specs: slime-heavy, 4 slime bounces (a pad and its exit; families 55",
-             "validation, 56 test); post-heavy, 4 narrow posts (fence and wall posts, end rods, iron bars) and 2 slime",
-             "bounces (57, 58). The slime skill (`parkour.neo_skill` on slime blocks) plays each pad's block (and each",
-             "post's, `--skill-blocks special`) from the takeoff onto it to its exit; the final policy plays the rest.", "",
+    lines = ["## Slime pads and narrow posts (simulator)", "",
+             "Each family has 320 courses with eight jump specifications. Families 55/56 (validation/test) include",
+             "four slime bounces. Families 57/58 include two bounces and four narrow posts. The specialist handles",
+             "the approach and exit of each pad and, with `--skill-blocks special`, each post. The final policy",
+             "handles ordinary jumps.", "",
              "| Player | Family 55 | Family 57 |", "| --- | --- | --- |"]
     by = {}
     for r in alone:
@@ -698,12 +691,10 @@ def water_sets(out: Path) -> list:
     rows = [r for r in val + test if r.get("set") == "water"]
     if not rows:
         return []
-    lines = ["## Water (simulator; HANDOFF.md section 3, rules of 1 Nov 21:20:41)", "",
-             "288 courses per family, 8 jump specs, 2 of them water pieces of 24 kinds (a pool breaking a drop, a",
-             "column to swim up, a gap to swim across; `parkour.water`; families 100 validation, 101 test). The water",
-             "physics is prismarine-physics' (checked against the real engine). The water skill sees 100 more numbers",
-             "(in water, the surface above the feet, the water surface over the block scan) and plays each water jump's",
-             "block, from the platform before the takeoff to the exit; the final policy plays the rest.", "",
+    lines = ["## Water (simulator)", "",
+             "Families 100 (validation) and 101 (test) each have 288 eight-jump courses with two pools drawn from",
+             "24 drop, climb and swim layouts. The water skill uses 100 extra inputs from the water scan, immersion",
+             "state and surface height. It controls the approach through the exit. The final policy handles the rest.", "",
              "| Player | Family | Completed |", "| --- | --- | --- |"]
     for r in rows:
         who = "final policy + planner (its chosen setting)" if r.get("assist") else f"`{r['checkpoint']}` alone"
@@ -769,7 +760,7 @@ def main(argv=None):
     archive(out)
 
     lines = ["# Results", "", "Generated by `python -m parkour.report`. Unless a section says otherwise, numbers are",
-             "**simulator** results on the fixed held-out test set: 200 courses per difficulty level, 10 jumps each,",
+             "**simulator** results on the fixed held-out test set: 200 courses per level, up to 10 jumps each,",
              "never seen in training, played by the deterministic (argmax) policy.", ""]
 
     main_ev = read_eval(a.main)

@@ -32,7 +32,5 @@
     "results\\runs\\g995-ice-s3\\eval_val_log.csv",
     "results\\runs\\g995-ice-s3\\eval_log.csv",
     "results\\runs\\g995-ice-s3\\eval_obstacles_log.csv"
-  ],
-  "notification_delivered_at": "2026-10-29T04:02:54",
-  "notification_context": "Combined completion comparison delivered in the training-monitor chat; do not repeat."
+  ]
 }

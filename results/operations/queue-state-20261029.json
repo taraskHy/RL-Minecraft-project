@@ -1,7 +1,6 @@
 {
   "captured_at": "2026-10-29T12:49:25+02:00",
-  "purpose": "User stopped Codex work and requested commit/handoff for Claude; no new experiments or evaluations.",
-  "codex_heartbeat": "PAUSED",
+  "purpose": "Training queue snapshot. No new experiments or evaluations.",
   "queue_state_updated": "2026-10-29 12:49:20",
   "jobs": {
     "g995-adv": {
@@ -146,16 +145,6 @@
     "g995-ice-s16",
     "g995-ice-s17"
   ],
-  "pending_final_completion_notifications": [
-    "g995-ice-s10",
-    "g995-ice-s11",
-    "g995-ice-s12",
-    "g995-ice-s13",
-    "g995-ice-s14",
-    "g995-ice-s15",
-    "g995-ice-s16",
-    "g995-ice-s17"
-  ],
-  "cloud_evaluation": "ON HOLD; do not resume",
-  "notes": "Parent/child Python pairs are one logical job each. Read current queue state and processes before acting; do not restart completed jobs. Seed 10 was audited previously; seeds 11-17 report archives are preserved for Claude to audit without rerunning held-out tests."
+  "cloud_evaluation": "ON HOLD",
+  "notes": "Each Python process pair represents one job. Seed 10 was checked. Seeds 11–17 have archived results for comparison."
 }

@@ -33,6 +33,5 @@
     "results\\runs\\g995-ice-s16\\eval_log.csv",
     "results\\runs\\g995-ice-s16\\eval_obstacles_log.csv"
   ],
-  "audited_by": "Claude (PC session), 29 Oct 2026: the selected iteration is the highest validation score in eval_val_log.csv, and the test rows are the one test of that checkpoint (--test-once).",
-  "notification_context": "Completion reported once in the Claude PC session's summary of 29 Oct 2026 (seeds 10-19 together); do not repeat."
+  "audit": "2026-10-29. The selected iteration maximized validation success in eval_val_log.csv. Only that checkpoint was tested (--test-once)."
 }

@@ -32,7 +32,5 @@
     "results\\runs\\g995-ice-s7\\eval_val_log.csv",
     "results\\runs\\g995-ice-s7\\eval_log.csv",
     "results\\runs\\g995-ice-s7\\eval_obstacles_log.csv"
-  ],
-  "notification_delivered_at": "2026-10-29T06:27:17",
-  "notification_context": "Seed 7 completion comparison delivered in this chat with this heartbeat; do not repeat."
+  ]
 }

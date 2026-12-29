@@ -57,7 +57,5 @@
       "standard_common_delta_pp": -0.9166666666666767,
       "obstacle_common_delta_pp": -0.7500000000000062
     }
-  },
-  "notification_delivered_at": "2026-10-29T01:25:40",
-  "notification_channel": "Current chat commentary, followed by completion notification in final response"
+  }
 }
