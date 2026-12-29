@@ -68,7 +68,7 @@ column includes courses that bypassed the neo.
 | --- | ---: | ---: | ---: | ---: |
 | [C, original test](details/single41-wall-C-s0.json.gz) | 252/320 (78.75%) | 254 | 17 / 39 / 8 | 2 |
 | [D, additional test](details/single41-wall-D-s0.json.gz) | 280/320 (87.50%) | 282 | 6 / 23 / 7 | 2 |
-| [Course-list planner](../neo/assist_test.jsonl) | 276/320 (86.25%) | 277 | — | — |
+| [Course-list planner](../neo/assist_test.jsonl) | 276/320 (86.25%) | 277 | 28 at the neo, 15 elsewhere | Not reported |
 
 In both [test runs](test.jsonl), every failure at the neo was a search
 that found no landing. Every executed plan landed as predicted (1,344

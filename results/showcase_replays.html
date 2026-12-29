@@ -129,9 +129,9 @@ table.stats thead th { color: var(--muted); font-weight: 600; }
 
 <div class="wrap">
   <header>
-    <p class="badge">Recorded offline simulation — showcase courses</p>
+    <p class="badge">Showcase courses recorded in offline simulation</p>
     <h1>Parkour showcase replays</h1>
-    <p class="sub" id="sub">45 courses played after training by the two policies chosen on validation (advanced jumps; ice), recorded in the bot’s offline physics (prismarine-physics for Minecraft 1.21.4, no server) and animated frame by frame at 20 ticks per second. Post-training recordings on showcase courses: not training trajectories, not benchmark results.</p>
+    <p class="sub" id="sub">The advanced and ice policies were selected on validation. After training, we recorded 45 demonstration runs with prismarine-physics for Minecraft 1.21.4 at 20 ticks per second. These runs are excluded from benchmark scores.</p>
   </header>
 
   <div class="filters" role="group" aria-label="Choose a recording">
@@ -152,7 +152,7 @@ table.stats thead th { color: var(--muted); font-weight: 600; }
           <span class="cap">Action this tick</span>
           <span class="key jump">Space</span><span class="key sprint">Ctrl</span><span class="key turn" id="turnKey">turn<br>0°</span>
         </div>
-        <div class="srcTag">Recorded offline simulation — showcase courses</div>
+        <div class="srcTag">Showcase courses recorded in offline simulation</div>
       </div>
       <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="Timeline: recorded tick" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0">
         <canvas id="tl" aria-hidden="true"></canvas>

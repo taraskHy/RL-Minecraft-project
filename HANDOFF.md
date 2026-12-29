@@ -41,7 +41,7 @@ training. With `--test-once`, only the validation winner is tested at the end.
 | --- | --- | --- | --- |
 | Standard and obstacles | 2 and 5 | 1 and 4 | Fraction reaching the goal. Training uses family 0, stress tests use 3. |
 | Ice in the four-group comparison | 17 | 16 | Basic courses with ice on 30% of platforms. |
-| Level 5 follow-up | 46 and 47 | — | 2,000 courses each, with and without obstacles. Compare the mean across seeds. |
+| Level 5 follow-up | 46 and 47 | Validation only | 2,000 courses each, with and without obstacles. Compare the mean across seeds. |
 | Single neo | 40 | 41, then 49–51 and 54 | 320 courses per set. A strict completion requires visiting the takeoff and target in order. |
 | Two neos | 52 | 53 | Maximize strict completions among checkpoints with at least 280/320 on family 40. |
 | Slime and posts | 55 and 57 | 56 and 58 | Maximize each validation count separately over the same 92 checkpoints. |
@@ -152,17 +152,17 @@ between the markers.
 
 <!-- BEGIN AUTO-SNAPSHOT: written by `python -m parkour.handoff`; edits inside are overwritten -->
 
-Generated on top of commit `36c344d` (2026-12-29 21:31, branch `cleanup/project-docs`): Remove the presentation guide from the project results
+Generated on top of commit `214f103` (2026-12-29 21:37, branch `cleanup/project-docs`): Document CPU selection for reproducing archived neo planner runs
 
 | Document | Last change | Commits since |
 | --- | --- | --- |
 | `HANDOFF.md` | updated together with this snapshot | 0 |
-| `TEAM_STATUS.md` | `36c344d` 2026-12-29 21:31 | 0 |
-| `README.md` | `36c344d` 2026-12-29 21:31 | 0 |
-| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 2 |
-| `docs/report_draft.md` | `8e857ab` 2026-12-29 21:25 | 5 |
-| `results/README.md` | `501d12c` 2026-12-29 21:25 | 3 |
-| `results/DATA.md` | `501d12c` 2026-12-29 21:25 | 3 |
+| `TEAM_STATUS.md` | updated together with this snapshot | 0 |
+| `README.md` | `36c344d` 2026-12-29 21:31 | 1 |
+| `docs/design.md` | `0506e8a` 2026-12-29 21:26 | 3 |
+| `docs/report_draft.md` | updated together with this snapshot | 0 |
+| `results/README.md` | `501d12c` 2026-12-29 21:25 | 4 |
+| `results/DATA.md` | `501d12c` 2026-12-29 21:25 | 4 |
 
 <!-- snapshot data: compared by `python -m parkour.handoff --check` -->
 

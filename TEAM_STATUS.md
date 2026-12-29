@@ -34,7 +34,7 @@ actions during play. The specialist runs without search.
 | One neo, version 3, four test sets | 86.25% of 1,280 | 88.4% of 1,280 | 55/64 |
 | Two neos | 236/320 | 245/320 | 48/64 |
 | Slime pads | 261/320 | 305/320 | 48/64 |
-| Narrow posts | 285/320 | 311/320 | — |
+| Narrow posts | 285/320 | 311/320 | Not tested |
 | Water | 260/288 | 284/288 | 60/64 |
 
 Simulator scores for neos require visiting each takeoff and target in order.

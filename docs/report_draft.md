@@ -359,7 +359,7 @@ A single 320-course sample varies by about four percentage points.
 | --- | --- | --- | --- |
 | Validation 40 | 286/320 | 289/320 | 146/320 |
 | Test 41 | 276/320 | 274/320 | 137/320 |
-| Tests 49–51 | 856/960 | 830/960 | — |
+| Tests 49–51 | 856/960 | 830/960 | Not tested |
 | Offline and live, first 64 of 41 | 55/64 | 55/64 | 26/64 |
 
 The first three rows use strict simulator counts. The last shows ordinary
@@ -465,7 +465,7 @@ courses per set, except for posts, which we tested only in simulation.
 | --- | --- | --- | --- |
 | Two neos (53) | 236/320 (73.8%) | 245/320 (76.6%) | 48/64 |
 | Slime (56) | 261/320 (81.6%) | 305/320 (95.3%) | 48/64 |
-| Posts (58) | 285/320 (89.1%) | 311/320 (97.2%) | — |
+| Posts (58) | 285/320 (89.1%) | 311/320 (97.2%) | Not tested |
 | Water (101) | 260/288 (90.3%) | 284/288 (98.6%) | 60/64 |
 
 With the router, the two-neo skill scored 240/320 in simulation and 50/64
@@ -513,6 +513,12 @@ from the jumping policy's arrival states completed 86.25% of 1,280
 single-neo courses without online search. The remaining priorities are
 corner checks for learned skills, better slime observations and evaluation
 on independently built maps.
+
+## Use of AI tools
+
+The code, the experiments' bookkeeping and this text were written with AI
+coding assistants (OpenAI Codex, then Claude Code), directed and reviewed by
+the team; every number comes from a file in the repository.
 
 ## References
 
