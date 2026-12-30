@@ -442,20 +442,23 @@ from scratch with both the platform slots and route progress hidden.
 It used a wider scan and a memory of three landings.
 Beams and pillars accounted for 10 of its 23 live obstacle failures.
 
-| Test set | Given list | Greedy | Router | Direct |
-| --- | --- | --- | --- | --- |
-| Standard, 1,200 | 98.4% | 92.3% | 97.8% | 85.4% |
-| Standard level 5 | 93.5% | 82.5% | 92.0% | 52.0% |
-| Obstacles, 1,200 | 95.2% | 90.5% | 95.0% | 70.9% |
-| Standard, live | 59/60 | 51/60 | 57/60 | 55/60 |
-| Obstacles, live | 57/60 | 56/60 | 56/60 | 37/60 |
+**The router failed 58% fewer courses than the planner**, 86 instead of 206
+across 2,400 [paired simulator tests](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/routing/router_test_paired.json#L33-L44).
+Even with the given list the policy fails 76. The planner fails 130 more,
+the router only 10 more. Wrong-platform failures fell from 80 to 12 on
+standard courses and 80 to 8 on obstacles. The gain is five percentage
+points (95% bootstrap interval over courses, 3.92-6.08 points). The router
+alone finished 155 courses and the planner alone finished 35 (McNemar
+p = 3.2e-19). Live router outcomes matched simulation with zero corrections.
+The last column compares the router with the planner.
 
-Across 2,400 [paired simulator tests](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/routing/router_test_paired.json#L33-L44)
-the router gained five percentage points over the planner (95% bootstrap
-interval over courses, 3.92-6.08 points). It alone finished 155 courses and the planner alone finished
-35 (McNemar p = 3.2e-19). Wrong-platform failures fell from 80 to 12 on
-standard courses and 80 to 8 on obstacles. Live router outcomes matched
-simulation with zero corrections.
+| Test set | Given list | Greedy | Router | Direct | Fewer failures |
+| --- | --- | --- | --- | --- | --- |
+| Standard, 1,200 | 98.4% | 92.3% | 97.8% | 85.4% | 72% |
+| Standard level 5 | 93.5% | 82.5% | 92.0% | 52.0% | 54% |
+| Obstacles, 1,200 | 95.2% | 90.5% | 95.0% | 70.9% | 47% |
+| Standard, live | 59/60 | 51/60 | 57/60 | 55/60 | 9 to 3 |
+| Obstacles, live | 57/60 | 56/60 | 56/60 | 37/60 | 4 to 4 |
 
 On validation, PPO alone beat the planner by 4.1 points but declined after
 its peak. From a shared starting checkpoint, adding PPO to imitation gave
@@ -560,15 +563,32 @@ the single-neo target.
 
 ## 9. Conclusion
 
-PPO transferred from generated courses to a local Minecraft server.
-All 124 outcomes matched simulation. A learned router recovered five of
-the 5.4 percentage points lost when the greedy planner replaced the
-course list. The d4 wall-jump specialist finished **265/320 (82.8%)**
-on its fresh test, below the 85% target. Including three sets used to
-test earlier versions, it finished **1,104/1,280 (86.25%)** without
-online search. The remaining priorities are
-corner checks for learned skills, better slime observations and evaluation
-on independently built maps.
+We built the whole system: a simulator that matches the bot's physics engine
+to rounding error, a generator of graded courses, a PPO jumping policy, a
+learned router and separate skills for neos, slime, posts and water. The final
+policy finished **98.4% of 1,200 unseen courses** in simulation and **59 of 60**
+on a local Minecraft server. All 124 live outcomes matched simulation.
+
+Beyond standard courses the first results were poor. Training on each new
+challenge changed that:
+
+| Courses with | Before | After |
+| --- | --- | --- |
+| Beams and pillars | 46.8% | 95.3% |
+| One wall jump (neo) | 0.0% | 82.8% |
+| Slime | 0.0% | 81.6% |
+| Thin posts | 2.8% | 89.1% |
+| Water | 2.4% | 90.3% |
+
+The first row is one stress test. In the others, "before" is the final policy
+alone on validation courses and "after" is the trained skill on test courses
+of the same kind. When the bot must find its own route, the learned router
+fails 58% fewer courses than the greedy planner.
+
+The neo skill's fresh test (265/320) is still below our 85% target. Including
+three sets used to test earlier versions, it finished **1,104/1,280 (86.25%)**
+without online search. The remaining priorities are corner checks for learned
+skills, better slime observations and evaluation on independently built maps.
 
 ## Use of AI tools
 
