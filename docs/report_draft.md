@@ -252,25 +252,20 @@ points for seeds 1 and 2. Seed 0 lacked a matching default checkpoint.
 On a 120-200 tick course, 0.995 retains 37-55% of the goal bonus at the
 start, versus 13-30% at 0.99. The larger network led on level 5 in one run.
 
-| Change | Validation | Test | Test level 5 |
-| --- | --- | --- | --- |
-| Default (2 validation seeds, 3 test seeds) | 91.8 | 93.3 | 72.0 |
-| discount 0.98 | 89.2 | 90.4 | 58.0 |
-| **discount 0.995 (3 seeds)** | **95.4** | **95.2** | **76.3** |
-| entropy 0.001 | 94.3 | 94.1 | 70.5 |
-| entropy 0.02 | 91.0 | 91.5 | 64.0 |
-| KL target 0.005 | 89.7 | 90.8 | 52.5 |
-| KL target 0.02 | 92.2 | 91.8 | 62.0 |
-| network 256-128 | 92.5 | 91.3 | 56.0 |
-| network 1024-512-256 | 94.5 | 95.4 | 83.5 |
-| 4,096 environments | 91.5 | 92.0 | 60.0 |
+| Change | Validation | Test |
+| --- | --- | --- |
+| Default (2 validation seeds, 3 test seeds) | 91.8 | 93.3 |
+| discount 0.98 | 89.2 | 90.4 |
+| **discount 0.995 (3 seeds)** | **95.4** | **95.2** |
+| entropy 0.001 | 94.3 | 94.1 |
+| entropy 0.02 | 91.0 | 91.5 |
+| KL target 0.005 | 89.7 | 90.8 |
+| KL target 0.02 | 92.2 | 91.8 |
+| network 256-128 | 92.5 | 91.3 |
+| network 1024-512-256 | 94.5 | 95.4 |
+| 4,096 environments | 91.5 | 92.0 |
 
-**Why not the larger network?** It had the highest test score in the table
-(95.4%) and the best level 5 (83.5%). However, we chose settings on validation
-only, and there it gained 2.7 points, below our three-point threshold, so we
-trained it only once. Discount 0.995 gained 3.6 points and held up in three
-runs. Choosing by the test score would have made the test results biased.
-Combining the larger network with discount 0.995 is a natural next step.
+We decided based on validation only.
 
 We trained `main-g995` for 3,000 updates, then fine-tuned on obstacles for
 1,000. [Iteration 699](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/runs/obstacles-g995/eval_val_log.csv#L15)
