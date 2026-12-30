@@ -265,6 +265,13 @@ start, versus 13-30% at 0.99. The larger network led on level 5 in one run.
 | network 1024-512-256 | 94.5 | 95.4 | 83.5 |
 | 4,096 environments | 91.5 | 92.0 | 60.0 |
 
+**Why not the larger network?** It had the highest test score in the table
+(95.4%) and the best level 5 (83.5%). However, we chose settings on validation
+only, and there it gained 2.7 points, below our three-point threshold, so we
+trained it only once. Discount 0.995 gained 3.6 points and held up in three
+runs. Choosing by the test score would have made the test results biased.
+Combining the larger network with discount 0.995 is a natural next step.
+
 We trained `main-g995` for 3,000 updates, then fine-tuned on obstacles for
 1,000. [Iteration 699](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/runs/obstacles-g995/eval_val_log.csv#L15)
 of `obstacles-g995` scored 97.6% on validation versus
