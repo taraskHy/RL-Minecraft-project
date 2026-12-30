@@ -469,7 +469,7 @@ of 2,000 level-5 courses each, with obstacles on half the jumps and without
 | 0.3 | adaptive, neither change | `l5-ctrl-s2` | 249 | 97.3 | 1,703 (85.15) | 1,821 (91.05) | 97.9 | 90.5 | 96.2 | 85.5 |
 | 0.3 | adaptive, neither change | mean of 3 | | | 84.18 | 90.25 | 97.9 | 90.7 | 95.2 | 82.8 |
 
-Family 46 was fixed at 06:39:26 (HANDOFF section 3), after the first two runs (`l5-obs05`, `l5-obs05-w3`) were
+Family 46 was fixed at 06:39:26 ([evaluation protocol](../docs/design.md#evaluation-protocol)), after the first two runs (`l5-obs05`, `l5-obs05-w3`) were
 tested and before any run was played on it; the other six runs of 30 Oct came after it. One run's bar was 2 points
 above the final policy; the seeds compared the recipes' means (with a family-47 guard), and the level
 weights alone had to be 2 points above on their mean. Mean of the seeds on family 46: both changes +2.67 (every seed above the final policy), obstacles alone -0.03, the level weights alone +0.38; on family 47 +0.07, -0.30 and -1.35. On the obstacle test set's level 5 (200 courses per run, played once) the means are 83.8, 82.8 and 84.2 against 81.0: the test does not confirm that both changes are needed. The control with neither change (three seeds, rule fixed on 31 Oct at 03:17; `results/level5_control.json`) averages -1.02 on family 46 and -1.30 on family 47 against the final policy, and 82.8 on the obstacle test's level 5, as high as one of the recipes there, so on the test the rise may be the extra training itself; the pair is +3.68 above it on family 46. By that rule's reading, on family 46: the pair's gain is beyond the shared fine-tuning.

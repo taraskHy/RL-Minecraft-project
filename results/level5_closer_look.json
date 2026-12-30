@@ -1,6 +1,6 @@
 {
  "measured": "simulator (CUDA), deterministic first episode, stall 200",
- "rule": "HANDOFF section 3, 30 Oct 06:40",
+ "rule": "docs/design.md#evaluation-protocol, 30 Oct 06:40",
  "sets": {
   "family 46": "2,000 level-5 courses, obstacle_prob 0.5",
   "family 47": "2,000 level-5 courses, no obstacles"
@@ -20,7 +20,7 @@
   }
  },
  "seeds": {
-  "rule": "HANDOFF section 3, 30 Oct 06:45",
+  "rule": "docs/design.md#evaluation-protocol, 30 Oct 06:45",
   "completed_of_2000": {
    "l5-obs05": {
     "best_iteration": 999,
@@ -59,7 +59,7 @@
   }
  },
  "ablation": {
-  "rule": "HANDOFF section 3, 30 Oct 09:09",
+  "rule": "docs/design.md#evaluation-protocol, 30 Oct 09:09",
   "runs": {
    "l5-w3": {
     "best_iteration": 699,
