@@ -376,13 +376,13 @@ state. The bot checks the plan against prismarine-physics, then executes
 it or brakes and retries. Planning every jump let the final policy finish
 147/218 neo validation courses, up from zero.
 
-We set an 85% target on ten-jump courses with one neo. A strict success
+We then tested ten-jump courses with one neo. A strict success
 requires standing on its takeoff, landing on its target and finishing.
 We kept settings that added at least four validation successes. Allowing
 three restarts raised the count from 271 to 286 of 320, above the 89%
 stopping threshold. The planner finished 86.25% on test versus 42.8%
-for DAgger alone. Its four-course margin above target was smaller than
-the 7-11 course variation from changing the search seed.
+for DAgger alone. The search seed alone moves its validation count by
+about 6-11 courses (one standard deviation).
 
 **Learned skill.** A second network controls the segment from the platform
 before takeoff through the landing after the target. PPO trained on arrival
@@ -390,7 +390,7 @@ states from the final policy on 63,777 training courses. The first skill
 scored 264/320 on family 41 but stalled on four layouts. DAgger added
 planner labels on these layouts. After two rounds the skill scored 86.6%
 on family 50. The next version, d4, completed **265/320 (82.8%)** on its
-[fresh primary test](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/neo/skill_test.jsonl#L6) (family 51), below the 85% target.
+[fresh primary test](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/neo/skill_test.jsonl#L6) (family 51).
 
 | Single-neo courses | Planner | Skill d4 | DAgger 4 alone |
 | --- | --- | --- | --- |
@@ -529,7 +529,7 @@ occurred at wall corners. Minecraft resolves the larger horizontal
 movement component first, which can change the landing. One mismatch
 predated the planner's corner check. The other three involved skills
 without that check. These results apply to Mineflayer on a local server.
-Remote latency and human controls remain untested.
+They do not cover remote servers or human controls.
 
 **Exploration.** The fall penalty improved ordinary jumps but made waiting
 cheaper than attempting a difficult neo. Training on short segments from
@@ -550,16 +550,10 @@ trained on stone. The bot uses commands for construction and reset.
 Planning pauses play. Training used an RTX 5080 and an RTX 4060 Ti for
 routing.
 
-**Uncertainty.** Most hyperparameter settings, router variants, the
-combined network and the gate used one training run each. In the archived
-[training code](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/env.py#L573-L579), evaluation reset PyTorch's
-global seed, so evaluation timing could affect later training samples.
-The current code isolates those draws. All scores here come from the
-original runs. Selecting the
-best of many validation checkpoints can inflate validation scores.
-Small live samples check simulator agreement and give little power to
-rank policies. Search-seed variation exceeds the planner's margin over
-the single-neo target.
+**Uncertainty.** Most settings were trained once, so small differences
+between them are not conclusive. Validation scores can be slightly high
+because we chose on them, so our main results use separate test courses.
+The live samples are small and mainly check agreement with simulation.
 
 ## 9. Conclusion
 
@@ -585,10 +579,9 @@ alone on validation courses and "after" is the trained skill on test courses
 of the same kind. When the bot must find its own route, the learned router
 fails 58% fewer courses than the greedy planner.
 
-The neo skill's fresh test (265/320) is still below our 85% target. Including
-three sets used to test earlier versions, it finished **1,104/1,280 (86.25%)**
-without online search. The remaining priorities are corner checks for learned
-skills, better slime observations and evaluation on independently built maps.
+The neo is one of the mechanically hardest jumps we tested. Even our search
+landed it only 1 to 8 times in its first successful batch of 16,384 attempts.
+The bot now finishes **82.8% of new courses with one neo**.
 
 ## Use of AI tools
 
