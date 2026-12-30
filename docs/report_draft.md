@@ -2,6 +2,17 @@
 
 **Team:** Ethan Hyatt - 331250803, Noam Malka - 331184887, Itay Shoor - 216187922. Introduction to Reinforcement Learning, final project.
 
+## Replays
+
+[Open the replay page](https://claude.ai/artifact/KMCJ1SbmmufZBdCquGn93N) to watch
+the videos and interactive 3D replays in the browser. These videos also download from the repository:
+
+- [The final policy in Minecraft on three courses](https://github.com/taraskHy/RL-Minecraft-project/raw/main/results/videos/real_minecraft_showcase_final.mp4) (35 s)
+- [The same courses with the learned router choosing the route](https://github.com/taraskHy/RL-Minecraft-project/raw/main/results/videos/real_minecraft_showcase_router.mp4) (35 s)
+- [A jump around the end of a wall, a neo](https://github.com/taraskHy/RL-Minecraft-project/raw/main/results/videos/real_minecraft_neo_level7.mp4) (14 s)
+- [A low ceiling, ice, slime and a ladder](https://github.com/taraskHy/RL-Minecraft-project/raw/main/results/videos/real_minecraft_new_skills_one_network.mp4) (58 s)
+- [Ten stages of training on one course](https://github.com/taraskHy/RL-Minecraft-project/raw/main/results/videos/ghost_race_00_tour.mp4) (16 s)
+
 ## 1. Introduction
 
 A Minecraft parkour course is a chain of platforms above a void. A single
@@ -41,7 +52,7 @@ Our [PyTorch simulator](https://github.com/taraskHy/RL-Minecraft-project/blob/b6
 of prismarine-physics 1.11.1 in float64. It models acceleration, sprint
 boosts, drag, gravity, jump cooldown, collisions and step-up. The bot ignores
 the server's extra sprint modifier to match vanilla sprint speed.
-Levels 0–5 use air and full blocks. Optional extensions cover ice, shaped
+Levels 0-5 use air and full blocks. Optional extensions cover ice, shaped
 blocks, slime, ladders and water.
 
 We compared random actions on random block fields against the Node.js
@@ -53,8 +64,8 @@ Separate checks cover the extensions (`results/physics_parity_*.json` and
 
 ## 4. Courses and difficulty
 
-The generator varies gap (0–5 air blocks), height change (−3 to +1), lateral
-offset (0–2) and platform size (1×1, 2×2 or 3×3 blocks).
+The generator varies gap (0-5 air blocks), height change (-3 to +1), lateral
+offset (0-2) and platform size (1×1, 2×2 or 3×3 blocks).
 
 **Difficulty.** For each of 243 jump types, we tried 4,032 combinations of
 start position, aim, jump timing, sprint and forward release from rest on
@@ -66,17 +77,17 @@ The 194 types with a successful landing form six difficulty levels.
 when available. The default turn probability is 0.25. After 15 failed
 attempts, the generator forces a turn. New jumps must clear existing
 platforms, but later platforms can obstruct earlier paths. Training targets
-5–12 jumps and tests target 10. Placement can stop early.
+5-12 jumps and tests target 10. Placement can stop early.
 
 **Data splits.** Standard training uses seed family 0 and excludes held-out
 courses. Standard and obstacle sets use validation families 2 and 5 (100
 courses per level by default) and test families 1 and 4 (200 per level).
 Obstacle tests use a probability of 0.5 per jump to try placing a low beam
-or decoy pillar. Sections 7.7–7.9 use larger validation samples.
+or decoy pillar. Sections 7.7-7.9 use larger validation samples.
 
 Other validation/test family pairs are ice 17/16, one wall jump 40/41,
 two wall jumps 52/53, slime 55/56, posts 57/58 and water 100/101. Families
-49–51 and 54 are fresh single-wall tests. Families 46 and 47 are validation
+49-51 and 54 are fresh single-wall tests. Families 46 and 47 are validation
 only, each with 2,000 level-5 courses, with and without obstacles respectively.
 
 ## 5. Problem formulation and training
@@ -116,12 +127,12 @@ then centre to centre along the route.
 | --- | --- | --- |
 | Progress | Decrease in remaining distance | Continue |
 | Landing | +1 per unit increase in *k*, including skips | Continue |
-| Time | −0.01 per tick | Continue |
+| Time | -0.01 per tick | Continue |
 | Goal | +10 on the final platform | Success |
-| Fall | −5 below the fall limit or on an obstacle | Failure |
+| Fall | -5 below the fall limit or on an obstacle | Failure |
 | Stall | 0 after 200 ticks without progress | Truncate and bootstrap |
 
-The fall limit is one block below the lowest platform top from *k*−1 to
+The fall limit is one block below the lowest platform top from *k*-1 to
 *k*+2. Stalling means no increase in *k*. On a 12-jump course, the stall
 rule limits play to 2,400 ticks, below both the 3,000-tick training cap
 and the 4,000-tick evaluation cap. Section 7.7 tests a terminal stall penalty.
@@ -156,8 +167,8 @@ until success reaches 60% over at least 2,000 episodes. It then unlocks.
 Every 20 updates, we replace one eighth of the 8,192 training courses
 and restart affected episodes after bootstrapping.
 
-**Stability.** Three early updates cut training success from roughly 75–80%
-to 15–17% within two iterations. We clamped log probability ratios, added
+**Stability.** Three early updates cut training success from roughly 75-80%
+to 15-17% within two iterations. We clamped log probability ratios, added
 dual clipping (Ye et al., 2020), stopped updates at minibatch KL divergence
 0.05 and adapted the learning rate around a KL target of 0.01 (Rudin et al.,
 2021). We saw no further drops of that size.
@@ -191,7 +202,7 @@ winner once, with additional comparisons labelled below. Links to the
 
 The baseline (`main-s0`, discount 0.99) trained for 3,000 updates, or
 1.57 billion ticks in 2.6 hours on an RTX 5080. Its last checkpoint finished
-**95.5%** of 1,200 courses and 80% on level 5. Levels 0–4 passed 90% by
+**95.5%** of 1,200 courses and 80% on level 5. Levels 0-4 passed 90% by
 80 million ticks. Level 5 reached 78% by 550 million ticks. The dip at
 one billion ticks lasted one evaluation.
 
@@ -238,8 +249,8 @@ Discount 0.995 averaged [95.4% on validation](https://github.com/taraskHy/RL-Min
 across three seeds. The [0.99 default](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/hparams_defaults_validation.json)
 averaged 91.8% across two. Matched gains were 2.83 and 4.50 percentage
 points for seeds 1 and 2. Seed 0 lacked a matching default checkpoint.
-On a 120–200 tick course, 0.995 retains 37–55% of the goal bonus at the
-start, versus 13–30% at 0.99. The larger network led on level 5 in one run.
+On a 120-200 tick course, 0.995 retains 37-55% of the goal bonus at the
+start, versus 13-30% at 0.99. The larger network led on level 5 in one run.
 
 | Change | Validation | Test | Test level 5 |
 | --- | --- | --- | --- |
@@ -265,7 +276,7 @@ to 93.5% and from 75.5% to 81.0%, respectively.
 ### 7.4 Jump types and course styles
 
 From rest on a 1×1 block at 16 angles per jump type, the final policy landed
-every level 0–4 attempt and 99.1% on level 5. It also landed three of the
+every level 0-4 attempt and 99.1% on level 5. It also landed three of the
 49 types missed by all scripted strategies, including a diagonal four-block
 gap onto a 3×3 platform from 15 angles.
 
@@ -312,11 +323,11 @@ first succeeded in batch 21, after 344,064 samples through that batch.
 Extending the wall by one or two blocks produced no landings across 64
 layouts, even with a run-up. This does not prove impossibility.
 
-**Stalling.** Levels 6–8 add neos, four-block run-up jumps and wide
+**Stalling.** Levels 6-8 add neos, four-block run-up jumps and wide
 diagonals. Fine-tuning `obstacles-ft` raised level-7 success from 7% to
 30%, entirely on courses without neos. Tested separately, the policy failed
 all 13 single-neo types solved by scripts. On 11 it stalled at all 16 start
-angles. Waiting avoided a likely −5 fall penalty. Even a terminal −5 stall
+angles. Waiting avoided a likely -5 fall penalty. Even a terminal -5 stall
 penalty retained only 13% of its value after 200 ticks at discount 0.99.
 After 1,000 updates, `neo-stall` still failed all 13 types.
 
@@ -327,14 +338,14 @@ with 54.8% mean success from rest.
 
 **Dataset aggregation (DAgger).** On a course the agent often approaches
 a wall at speed. We searched from takeoff states visited by the policy,
-added successful observation–action pairs to the dataset and trained for
+added successful observation-action pairs to the dataset and trained for
 500 updates per round (Ross et al., 2011). Initially, arbitrary actions
-on irrelevant ticks drove level 0–8 success from 86.5% to 5%. We then
+on irrelevant ticks drove level 0-8 success from 86.5% to 5%. We then
 favoured the policy's own actions when they still allowed a landing.
 We also reduced the imitation weight from 1 to 0.3, so the effects of
 these changes cannot be separated.
 
-The test set contained 210 courses with 337 neos across levels 6–8.
+The test set contained 210 courses with 337 neos across levels 6-8.
 The last column counts only jumps the agent reached.
 
 | Neo policy | Courses completed | Neos passed / reached |
@@ -352,7 +363,7 @@ fell from 56/129 courses with one neo to 3/47 with two, 2/25 with three
 and 0/9 with more. The selected neo policy completed the same 11/31
 courses in simulation, offline and live, with zero server corrections.
 
-Round 4 trailed round 3 on level 0–8 validation (85.2% versus 85.7%) but
+Round 4 trailed round 3 on level 0-8 validation (85.2% versus 85.7%) but
 led on single-neo validation (146/320 versus 133/320), so we used it for
 the single-neo comparison.
 
@@ -369,7 +380,7 @@ We kept settings that added at least four validation successes. Allowing
 three restarts raised the count from 271 to 286 of 320, above the 89%
 stopping threshold. The planner finished 86.25% on test versus 42.8%
 for DAgger alone. Its four-course margin above target was smaller than
-the 7–11 course variation from changing the search seed.
+the 7-11 course variation from changing the search seed.
 
 **Learned skill.** A second network controls the segment from the platform
 before takeoff through the landing after the target. PPO trained on arrival
@@ -419,7 +430,7 @@ skips a necessary platform to get closer to the goal.
 **Learned router.** An attention network scores the same candidates using
 geometry, flags and greedy costs. Each landing starts a decision in a
 semi-Markov process (Sutton et al., 1999). PPO uses rewards up to the next
-decision, a per-tick discount of 0.997 and a −5 stall penalty. Imitation
+decision, a per-tick discount of 0.997 and a -5 stall penalty. Imitation
 of the next platform supplies a label during training only. We selected
 the best validation mean among 14 candidates subject to beating the planner
 on both sets (97.89% standard and 95.56% obstacle).
@@ -439,7 +450,7 @@ Beams and pillars accounted for 10 of its 23 live obstacle failures.
 
 Across 2,400 [paired simulator tests](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/routing/router_test_paired.json#L33-L44)
 the router gained five percentage points over the planner (95% bootstrap
-interval over courses, 3.92–6.08 points). It alone finished 155 courses and the planner alone finished
+interval over courses, 3.92-6.08 points). It alone finished 155 courses and the planner alone finished
 35 (McNemar p = 3.2e-19). Wrong-platform failures fell from 80 to 12 on
 standard courses and 80 to 8 on obstacles. Live router outcomes matched
 simulation with zero corrections.

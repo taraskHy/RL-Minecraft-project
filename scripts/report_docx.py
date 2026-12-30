@@ -4,7 +4,8 @@
 
 Converts docs/report_draft.md with pandoc into results/report_draft.docx:
 Arial 12, 1.5 line spacing for the text (table cells single-spaced),
-one-inch margins (the course's format), figures from results/figures/.
+one-inch margins (the course's format), figures from results/figures/, a
+linked list of contents on the first page and a page number on every page.
 With --pdf, the script saves docs/report_draft.pdf and prints
 page counts with and without references. The body must be 8 to 20 pages.
 Needs pandoc and python-docx (and LibreOffice and pdftotext for --pdf);
@@ -69,10 +70,89 @@ def reference_doc(path: Path) -> None:
     doc.save(str(path))
 
 
+def element(tag: str, **attributes):
+    """A WordprocessingML element; its attributes are given without the ``w:`` prefix."""
+    from docx.oxml import OxmlElement
+    e = OxmlElement(tag)
+    for name, value in attributes.items():
+        e.set(W + name, str(value))
+    return e
+
+
+def add_field(par, instruction: str, size: int, bold: bool = False) -> None:
+    """Append a field (PAGE or PAGEREF) that shows a page number."""
+    from docx.shared import Pt
+    for part in ("begin", "instruction", "separate", "shown", "end"):
+        run = par.add_run("1" if part == "shown" else "")
+        run.font.size, run.bold = Pt(size), bold
+        if part == "instruction":
+            text = element("w:instrText")
+            text.text = f" {instruction} "
+            text.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+            run._r.append(text)
+        elif part != "shown":
+            run._r.append(element("w:fldChar", fldCharType=part))
+
+
+def add_contents(doc) -> None:
+    """List the sections with links and page numbers on the first page; section 1 starts on the next page."""
+    from docx.enum.text import WD_TAB_ALIGNMENT, WD_TAB_LEADER
+    from docx.shared import Inches, Pt, RGBColor
+    heads = [p for p in doc.paragraphs if p.style.name in ("Heading 2", "Heading 3")]
+    title = heads[0].insert_paragraph_before("", style="Body Text")
+    run = title.add_run("Contents")
+    run.bold, run.font.size, run.font.color.rgb = True, Pt(14), RGBColor(0x4F, 0x81, 0xBD)
+    title.paragraph_format.space_before, title.paragraph_format.space_after = Pt(6), Pt(2)
+    for k, head in enumerate(heads):
+        mark, sub = f"_Toc9{k:03d}", head.style.name == "Heading 3"
+        head._p.insert(0 if head._p.pPr is None else 1, element("w:bookmarkStart", id=9000 + k, name=mark))
+        head._p.append(element("w:bookmarkEnd", id=9000 + k))
+        line = heads[0].insert_paragraph_before("", style="Body Text")
+        fmt = line.paragraph_format
+        fmt.line_spacing, fmt.left_indent = 1.0, Inches(0.3 if sub else 0)
+        fmt.space_before, fmt.space_after = Pt(0 if sub else 2), Pt(1)
+        fmt.tab_stops.add_tab_stop(Inches(6.5), WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.DOTS)
+        size = 10 if sub else 11
+        run = line.add_run(head.text + "\t")
+        run.font.size, run.bold = Pt(size), not sub
+        add_field(line, f"PAGEREF {mark} \\h", size, not sub)
+        link = element("w:hyperlink", anchor=mark, history=1)
+        for r in line.runs:
+            link.append(r._r)
+        line._p.append(link)
+    next(h for h in heads if h.text.startswith("1.")).paragraph_format.page_break_before = True
+
+
+def add_page_numbers(doc) -> None:
+    """The page number, centred at the bottom of every page."""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Inches
+    for section in doc.sections:
+        section.footer_distance = Inches(0.5)
+        par = section.footer.paragraphs[0]
+        par.alignment, par.paragraph_format.line_spacing = WD_ALIGN_PARAGRAPH.CENTER, 1.0
+        add_field(par, "PAGE", 11)
+
+
+def fill_contents(path: Path, pdf: Path) -> None:
+    """Write the PDF's page numbers into the contents, for Word, which does not update them when it opens a file."""
+    from docx import Document
+    text = subprocess.run(["pdftotext", "-layout", str(pdf), "-"], capture_output=True, text=True, check=True).stdout
+    shown = dict(re.findall(r"^\s*(\S.*?)\s*\.{4,}\s*(\d+)\s*$", text.split("\f")[0], re.M))
+    doc = Document(str(path))
+    for link in doc.element.body.iter(W + "hyperlink"):
+        if (link.get(W + "anchor") or "").startswith("_Toc9"):
+            texts = list(link.iter(W + "t"))
+            texts[-1].text = shown[" ".join(texts[0].text.split())]
+    doc.save(str(path))
+
+
 def format_report(path: Path) -> None:
-    """Keep short tables, section openings and figure captions together."""
+    """Add the contents and page numbers; keep short tables, section openings and figure captions together."""
     from docx import Document
     doc = Document(str(path))
+    add_contents(doc)
+    add_page_numbers(doc)
     for par in doc.paragraphs:
         if par.style.name == "First Paragraph":
             par.paragraph_format.keep_together = True
@@ -122,6 +202,7 @@ def main(argv=None):
         subprocess.run([office, "--headless", "--convert-to", "pdf", "--outdir", str(SOURCE.parent), str(OUT)],
                        check=True, capture_output=True)
         pdf = SOURCE.with_suffix(".pdf")
+        fill_contents(OUT, pdf)
         total, ref_page, end = page_counts(pdf)
         body = (ref_page - 1) if ref_page else total
         print(f"wrote {pdf.relative_to(ROOT)}: {total} pages; {body} before the references page, and the body "
