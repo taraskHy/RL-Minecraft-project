@@ -18,8 +18,10 @@ tolerance to prevent rounding errors from moving players into blocks.
 [Parity tests against the patched library](../results/physics_parity.json)
 covered 24,000 CPU and 75,000 GPU ticks on random block fields. The largest
 position error was about 1.4e-14 blocks. Ground, collision and jump cooldown flags
-matched on every tick. This checks the client physics. On a live server,
-collision order at wall corners can still change a landing.
+matched on every tick. The client resolves horizontal collisions along x
+then z. The server resolves the larger component first. At [wall corners](../results/corner_scan.json),
+a difference over 0.25 blocks can trigger a server correction. The planner's
+`--corner-limit` checks velocity, whereas the server checks displacement.
 
 The server and client use different IDs for the sprint modifier. Applying
 both would multiply walking speed by 1.3 twice. In minecraft-data 3.117.0
@@ -90,11 +92,51 @@ updates. The adaptive curriculum gives unlocked levels weight 1 and the
 next level weight 3. That level unlocks at 60% success across at least
 2,000 recent episodes.
 
-[Training](../parkour/train.py) uses seed family 0 and excludes held-out
-courses by hash. Validation families 2 and 5 select checkpoints. Test
-families 1 and 4 measure standard and obstacle performance respectively,
-using deterministic actions on 200 courses per level. The standard test
-set has 1,200 courses, including 49 shorter than ten jumps.
+### Evaluation protocol
+
+Course families fix layouts independently of the training seed.
+[Training](../parkour/train.py) uses family 0 and excludes held-out courses
+by hash. Family 3 is for stress tests. Validation selects the checkpoint.
+The original runs also logged test scores during training. With
+`--test-once`, only the validation winner plays the test sets at the end.
+
+| Course set | Validation family | Test family | Metric or selection rule |
+| --- | --- | --- | --- |
+| Standard, obstacles | 2, 5 | 1, 4 | Goal completion with deterministic actions on 200 test courses per level. Of 1,200 standard courses, 49 have fewer than ten jumps. |
+| Ice | 17 | 16 | Basic courses with a 30% chance of ice per platform after the start. |
+| Level 5 follow-up | 46, 47 | None | Mean across seeds on 2,000 courses per family, with and without obstacles respectively. |
+| Single neo (wall jump) | 40 | 41, 49–51, 54 | Most strict completions, with ties going to the earlier checkpoint. Target 272/320. |
+| Two neos | 52 | 53 | Most strict completions among checkpoints scoring at least 280/320 on family 40. |
+| [Slime, posts](../results/neo/slime_choice.json) | 55, 57 | 56, 58 | Pick each winner separately from the same 92 checkpoints. Slime targeted 288/320 and stopped after a gain of two courses, below the five-course threshold. |
+| [Water](../results/neo/water_choice.json) | 100 | 101 | Best of 16 checkpoints on 288 courses. Target 260 completions or ten below the planner, whichever is lower. |
+
+**Level 5.** We defined [families 46 and 47](../results/level5_closer_look.json)
+after two fine-tunes, before scoring either on those families. The
+[three control runs](../results/level5_control.json) kept obstacle probability
+0.3 and the adaptive curriculum. Raising the probability to 0.5 and giving
+level 5 triple weight beat the control by 3.68 percentage points on family
+46, above the two-point threshold. Test scores leave open whether both
+changes were necessary.
+
+**Neos.** Each single-neo set covers 32 layouts at ten jump positions.
+Strict scoring requires touching each takeoff and target in order. The
+player may step back after touching the takeoff and skip ordinary platforms.
+Requiring every platform would reduce the planner's family 41 score from
+276 to 271. Two separate neos differ from one jump around a longer wall.
+
+The [planner](../parkour/neo_assist.py) searched all jumps with one retry,
+14 braking ticks, a 48-tick retry horizon and up to three restarts.
+The [specialist](../parkour/neo_skill.py) trained with PPO on arrival states
+from families 60–69 (one neo) and 70–79 (two), with planner labels for DAgger.
+Version d4 led 82 candidates on family 40 (289/320). It finished 265/320
+(82.8%) on its [fresh test](../results/neo/skill_test.jsonl), family 51.
+Its pooled 86.25% also includes families 41, 49 and 50, used for earlier
+versions.
+
+**Combined policy and gate.** Average the [four validation rates](combine_policies.md)
+equally across basic, ice, advanced and extra courses. Replace an expert
+only if the candidate improves that slot's validation score. Keep the
+fine-tuned gate if its mean matches or exceeds the previous gate's.
 
 ## 6. PPO training
 
@@ -114,20 +156,38 @@ starts at 3e-4 and adapts between 1e-5 and 1e-3 to target KL 0.01.
 ## 7. Bot evaluation
 
 [The live bot](../bridge/parkour_bot.js) reads the world after each physics
-tick and sets yaw and controls for the next. Operator commands build
-courses and teleport the bot at reset. [The offline bot](../bridge/offline_bot.js)
+tick, sets yaw directly and chooses controls for the next tick. Operator commands build
+courses and teleport the bot to fractional coordinates at reset.
+The builder rejects unsupported blocks. Use the course list for shaped
+platforms because the router cannot detect them. [The offline bot](../bridge/offline_bot.js)
 runs the same loop on prismarine-physics without a server.
 
 `parkour.live` compares outcomes on the same courses and replays recorded
-actions tick by tick in the simulator. [Bridge parity tests](../tests/test_bridge_parity.py)
-check the JavaScript and Python observations to float32 precision.
+actions tick by tick in the simulator. To match the bot's start in
+`parkour.neo_assist`, use `--settle 10`. Add `--plan-start 1` to search
+before the first action. Check the first 64 specialist courses offline
+before repeating them on the server.
 
-## 8. Optional features
+## 8. Extensions and checks
 
 - [Course extensions and planning](abilities_plan.md) cover new block
   physics, jump types and a seeded search over action sequences. The
   live bot pauses during search and checks each plan in a copy of its world.
 - [Skill distillation](combine_policies.md) trains one network on several
   groups of courses using the standard observation.
-- [Held-out fingerprints](../tests/test_heldout_fingerprints.py) detect
-  changes to evaluation courses.
+
+### Compatibility checks
+
+Keep experiment settings behind flags to preserve the PPO defaults,
+course order and seed families. [Course fingerprints](../tests/test_heldout_fingerprints.py)
+detect changes to the evaluation sets. Regenerate jump tables with
+`python -m parkour.feasibility` and verify collision boxes with
+`node bridge/export_shapes.js --check` from the repository root.
+
+Keep the bridge lockfile and repeat offline and live comparisons after
+dependency changes. Exclude [starts inside solid blocks](../tests/test_inside_block.py)
+from physics comparisons. The [bridge tests](../tests/test_bridge_parity.py)
+check Python and JavaScript observations to float32 precision. Preserve
+the 255 standard or 355 water inputs, normalisation, `parkour-policy-v1`
+export, rewards and stall and fall rules. The [planner tests](../tests/test_planner.py)
+compare perceived platforms and route choices across both languages.

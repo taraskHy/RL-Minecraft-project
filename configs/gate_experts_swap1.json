@@ -1,5 +1,5 @@
 {
- "what": "The skill gate's expert slots after the first swap (HANDOFF.md section 3, swap rule of 29 Oct 20:20): neo-dagger4 updates 250 replaces the neo policy in the neo slot, because on the slot's criterion, the single-neo validation set (family 40, strict metric, policy alone), it completes 146 of 320 against 133 (results/neo/assist_validation.jsonl; the best of ten snapshots, so the margin may be mostly the pick). Every other slot is as in configs/gate_experts.json. Used by gate-r1-swap1 (--init-from gate-r1's best.pt --swap).",
+ "what": "The skill gate's expert slots after the first swap (docs/design.md#evaluation-protocol, swap rule of 29 Oct 20:20): neo-dagger4 updates 250 replaces the neo policy in the neo slot, because on the slot's criterion, the single-neo validation set (family 40, strict metric, policy alone), it completes 146 of 320 against 133 (results/neo/assist_validation.jsonl; the best of ten snapshots, so the margin may be mostly the pick). Every other slot is as in configs/gate_experts.json. Used by gate-r1-swap1 (--init-from gate-r1's best.pt --swap).",
  "slots": [
   {
    "slot": "final",

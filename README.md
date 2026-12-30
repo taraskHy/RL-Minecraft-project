@@ -7,7 +7,7 @@ matching the simulator on every course in that sample.
 
 [Report](docs/report_draft.md) · [PDF](docs/report_draft.pdf) ·
 [Design](docs/design.md) · [Results](results/README.md) ·
-[Data and weights](results/DATA.md) · [Key findings](TEAM_STATUS.md)
+[Data and weights](results/DATA.md) · [Evaluation protocol](docs/design.md#evaluation-protocol)
 
 ## How it works
 
@@ -154,6 +154,7 @@ courses. For custom courses, see the [builder](parkour/builder.py).
 
 Open [the showcase](results/showcase.html) locally for videos and replays.
 The 3D viewers load three.js from a CDN. The [videos](results/videos/) play offline.
-The [maintenance guide](HANDOFF.md) covers tests, training constraints and
-how to refresh result tables. The earlier survival project is archived under
-the Git tag `archive/survival`.
+Run `python -m parkour.result_tables` for individual training runs and bot scores.
+See the [data index](results/DATA.md#training-operations) for training settings
+and the [compatibility checks](docs/design.md#compatibility-checks) for tests.
+The earlier survival project is archived under the Git tag `archive/survival`.

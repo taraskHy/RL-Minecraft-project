@@ -11,7 +11,7 @@ from scripts import archive_neo_routing_games, make_showcase_replays
 def test_report_stops_without_the_training_runs(monkeypatch, tmp_path):
     monkeypatch.setattr(R, "RUNS", tmp_path / "runs")  # a fresh clone has no runs/ at all
     out = tmp_path / "results"
-    with pytest.raises(SystemExit, match="parkour.handoff"):
+    with pytest.raises(SystemExit, match=r"parkour\.result_tables"):
         R.main(["--out", str(out)])
     assert not out.exists()
     (tmp_path / "runs").mkdir()  # nor does another PC's runs/ hold the main run
@@ -25,6 +25,14 @@ def test_single_neo_report_separates_primary_and_pooled_results():
     root = R.ROOT / "results"
     section = "\n".join(R.neo_skill(root))
     assert section.index("265/320 (82.8%)") < section.index("1,104/1,280 (86.25%)")
+    assert section in (root / "README.md").read_text(encoding="utf-8")
+
+
+def test_level5_section_matches_published_runs(monkeypatch):
+    root = R.ROOT / "results"
+    monkeypatch.setattr(R, "RUNS", root / "runs")
+    section = "\n".join(R.level5_recipe(root))
+    assert "../docs/design.md#evaluation-protocol" in section
     assert section in (root / "README.md").read_text(encoding="utf-8")
 
 

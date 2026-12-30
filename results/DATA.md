@@ -2,9 +2,13 @@
 
 Paths are relative to `results/` unless marked otherwise. The
 [results tables](README.md) summarise the experiments.
-[Run and game tables](../HANDOFF.md#8-archived-runs-and-games) list
-individual scores. Select checkpoints on validation and report test
-scores separately.
+The [evaluation protocol](../docs/design.md#evaluation-protocol) explains
+how validation scores select checkpoints and which courses are reserved for tests.
+
+From the repository root, print the policy, training and bot tables with
+`python -m parkour.result_tables` or `run.cmd tables` on Windows. Add
+`--check` to check the archive and index. Both commands read the shipped
+files without modifying them.
 
 ## Policies
 
@@ -82,7 +86,9 @@ repository root, `runs/NAME/checkpoints/` holds `best.pt`, `latest.pt`
 and saved `updates_*.pt` snapshots. Other local inputs include
 `runs/neo_demos.json`, `runs/neo_demos_train.json`, `runs/neo_dagger_r*.pt`,
 `runs/neo_skill_bank_v1.pt` and `runs/neo_skill_dagger_*.pt`.
-`python -m parkour.report` refreshes the tables from that archive.
+Only run `python -m parkour.report` with the full training archive. It
+copies logs and rebuilds the published tables and figures. For new runs,
+use a separate output directory with `--out`.
 
 ## Reproduce the specialist scores
 
@@ -210,13 +216,20 @@ level, see [`offline_summary.md`](offline_summary.md) and
 The first 64 courses for the specialist trials are in
 `single41-first64-courses.json`, `two53-first64-courses.json`,
 `slime56-first64-courses.json` and `water101-first64-courses.json` under
-`games/`. [The filmed neo course](../configs/neo_film_course.json)
-also appears in the 31-course neo set.
+`games/`. On the first 64 courses of family 41, [d4 finished 55](games/single41-live-skill-d4/summary.json)
+in Minecraft and [v1 finished 50](games/single41-live-skill/summary.json).
+These counts use ordinary finishes. The simulator's
+strict metric also checks the order of takeoffs and targets.
+[The filmed neo course](../configs/neo_film_course.json) also appears in
+the 31-course neo set.
 
 ## Reports, figures and replays
 
 - [Report source](../docs/report_draft.md), [PDF](../docs/report_draft.pdf)
-  and [`report_draft.docx`](report_draft.docx).
+  and [`report_draft.docx`](report_draft.docx). From the repository root,
+  `python scripts/report_docx.py --pdf` exports Word and PDF and checks
+  the body length (8 to 20 pages excluding references). It uses Pandoc,
+  python-docx, LibreOffice and pdftotext.
 - `figures/` contains `training__v1_unstable_main-s0.png`, `main_learning_curve.png`,
   `ablation_curves.png` and `jumps.png`.
 - Open [`showcase.html`](showcase.html) for the project overview and
@@ -237,6 +250,28 @@ the live bot in first person. Suffixes identify the learned router
 The `replay_*.mp4` clips show neo, planner and no-route episodes in 3D.
 
 ## Training operations
+
+The original machine ran Windows 11, Python 3.12 and PyTorch 2.11.0 with
+CUDA 12.8 on an RTX 5080 (16 GB) and 24 logical CPU cores. Both settings
+below collected 524,288 ticks per update.
+
+| Run | Course pool | Environments | Ticks per rollout | Minibatches |
+| --- | ---: | ---: | ---: | ---: |
+| [Final fine-tune](runs/obstacles-g995/config.json) | 8,192 | 16,384 | 32 | 8 |
+| [Ice, compact storage](runs/g995-ice/config.json) | 1,024 | 8,192 | 64 | 32 |
+
+The [Windows queue](../scripts/training_queue.py) runs up to two trainers.
+Check `runs/training_queue_state.json` before restarting. Resuming restores
+the model and optimizer and rebuilds the course pool. In
+`runs/training_control.json`, `hold` pauses new starts, `"auto_seeds": false`
+prevents extra seed runs, and `small_memory` uses the second row's
+rollout and minibatch settings. The `gaming` mode switches at a checkpoint
+to eight threads and 90% GPU duty. The memory cap is independent.
+
+The original training PC used a ten-core mask (`0xC03C0F`) with an 85% CPU
+limit, [keep-awake](../scripts/keep_awake.py) and a [GPU watchdog](../docs/MISSION_ROUTING.md#6-setup)
+that paused training above 65 °C and resumed below 58 °C. These limits
+excluded real-time play.
 
 `operations/` contains the [specialist comparisons](../docs/abilities_plan.md)
 for advanced jumps, extra jumps and ice seeds 0 and 1 (`g995-*-comparison.json`),

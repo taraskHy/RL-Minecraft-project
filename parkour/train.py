@@ -201,8 +201,7 @@ def distill_kl(student_logits, teacher_lp: torch.Tensor) -> torch.Tensor:
 class TrainConfig:
     """Every setting of a training run. Each field is also a command-line flag (``--field-name``).
 
-    The defaults are the PPO and environment settings the reported results use; experiments change them
-    through flags, never by editing the defaults (HANDOFF.md section 5).
+    Pass experiment settings as flags to preserve the PPO and environment defaults.
     """
     run: str = "dev"
     seed: int = 0

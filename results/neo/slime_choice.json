@@ -1,6 +1,6 @@
 {
  "candidates": 92,
- "rules": "HANDOFF.md section 3, 1 Nov 19:21:21, 20:03:18, 20:36:25, 20:51:45",
+ "rules": "docs/design.md#evaluation-protocol, 1 Nov 19:21:21, 20:03:18, 20:36:25, 20:51:45",
  "slime": {
   "run": "slime-skill-sp3c",
   "updates": 75,

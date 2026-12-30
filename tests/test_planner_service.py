@@ -57,7 +57,7 @@ process.stderr.write = text => { warnings.push(text); return true }
 
 def test_report_marks_degraded_assist(tmp_path):
     from parkour.report import game_row
-    from parkour.handoff import games_lines
+    from parkour.result_tables import games_lines
 
     folder = tmp_path / 'games' / 'failed-assist'
     folder.mkdir(parents=True)

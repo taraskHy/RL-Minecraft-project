@@ -2,15 +2,10 @@
 
     python -m parkour.report [--out results]
 
-Reads runs/*/eval_log.csv (held-out test set, deterministic policy), copies
-each run's small logs into OUT/runs/NAME/ for the record, and writes
-OUT/README.md (tables) and OUT/figures/*.png. All numbers are simulator
-results unless a table says otherwise. With the default OUT it also refreshes the
-generated snapshot in HANDOFF.md (parkour.handoff).
-
-It needs the training PC's runs/ folder: elsewhere (a fresh clone, another PC) it
-stops instead of rewriting results/README.md without the sections whose runs are
-missing; run `python -m parkour.handoff` there (or pass --force).
+Read runs/*/eval_log.csv, archive the logs in OUT/runs/NAME/ and write
+OUT/README.md and OUT/figures/*.png. The full report needs the original
+training runs. Use `python -m parkour.result_tables` to read the shipped
+summaries on a fresh checkout without replacing the published results.
 """
 from __future__ import annotations
 
@@ -24,7 +19,6 @@ from pathlib import Path
 
 import numpy as np
 
-from . import handoff
 from .paths import ROOT, RUNS
 
 ABLATION_ITERATIONS = 1000
@@ -222,12 +216,12 @@ def pct(v):
 
 L5_RUNS = ("obstacles-g995", "l5-obs05", "l5-obs05-s1", "l5-obs05-s2", "l5-obs05-w3", "l5-obs05-w3-s1", "l5-obs05-w3-s2",
            "l5-w3", "l5-w3-s1")
-L5_CONTROL = ("l5-ctrl", "l5-ctrl-s1", "l5-ctrl-s2")  # neither change (rule of 31 Oct, 03:17, HANDOFF section 3)
+L5_CONTROL = ("l5-ctrl", "l5-ctrl-s1", "l5-ctrl-s2")  # control without either change
 CONTROL = "adaptive, neither change"
 
 
 def control_reading(cm: list, base: list, both: list, obs: list, lw: list, gain) -> str:
-    """The level-5 control against the rule fixed on 31 Oct at 03:17 (HANDOFF section 3), on family 46's means."""
+    """Compare family 46 means using the thresholds in results/level5_control.json."""
     if cm[0] - base[0] >= 40:  # 2 points of 2,000 courses
         reading = "the shared fine-tuning alone gains as much, so the pair's gain is not evidence for the recipe"
     elif both[0] - cm[0] >= 40:
@@ -301,7 +295,7 @@ def level5_recipe(out: Path) -> list:
     base, both, obs, lw = (mean[k] for k in ((0.3, "adaptive"), (0.5, "1,1,1,1,1,3"), (0.5, "adaptive"), (0.3, "1,1,1,1,1,3")))
     gain = lambda m, i: f"{(m[i] - base[i]) / 20:+.2f}"
     above = all(r[3] > base[0] for r in groups[0.5, "1,1,1,1,1,3"])
-    lines += ["", "Family 46 was fixed at 06:39:26 (HANDOFF section 3), after the first two runs (`l5-obs05`, `l5-obs05-w3`) were",
+    lines += ["", "Family 46 was fixed at 06:39:26 ([evaluation protocol](../docs/design.md#evaluation-protocol)), after the first two runs (`l5-obs05`, `l5-obs05-w3`) were",
               "tested and before any run was played on it; the other six runs of 30 Oct came after it. One run's bar was 2 points",
               "above the final policy; the seeds compared the recipes' means (with a family-47 guard), and the level",
               f"weights alone had to be 2 points above on their mean. Mean of the seeds on family 46: both changes {gain(both, 0)}"
@@ -575,8 +569,7 @@ def neo_skill(out: Path) -> list:
 
 
 def two_neos(out: Path) -> list:
-    """Courses with two neos (``neo_assist --set two``; HANDOFF.md section 3, 1 Nov): the neo skill before and after its
-    training on two-neo blocks, the planner beside it, the router mode and the bots."""
+    """Compare one- and two-neo training, planning, routing and bot trials on two-neo courses."""
     read = lambda f: [json.loads(x) for x in open(f, encoding="utf-8") if x.strip()] if f.exists() else []  # noqa: E731
     val = [r for r in read(out / "neo" / "skill_validation.jsonl") if r.get("set") == "two" and not r.get("first_courses_only")]
     if not val:
@@ -640,8 +633,7 @@ def _best_per_run(rows: list, metric) -> list:
 
 
 def slime_posts(out: Path) -> list:
-    """The slime-heavy and post-heavy sets (``neo_assist --set slime / posts``; HANDOFF.md section 3, rules of 1 Nov
-    19:21:21 on): the networks alone, the planner, the slime skill's rounds, the tests and the bots."""
+    """Compare specialist checkpoints, planning and bot trials on slime pads and narrow posts."""
     val = _rows(out / "neo" / "assist_validation.jsonl")
     test = _rows(out / "neo" / "assist_test.jsonl")
     skills = [r for r in _rows(out / "neo" / "skill_validation.jsonl") if r.get("set") in ("slime", "posts")]
@@ -694,8 +686,7 @@ def slime_posts(out: Path) -> list:
 
 
 def water_sets(out: Path) -> list:
-    """The water sets (``neo_assist --set water``; HANDOFF.md section 3, rules of 1 Nov 21:20:41): the final policy
-    alone, the planner, the water skill's snapshots, the tests and the bots."""
+    """Compare the final policy, planner and water specialist in simulation and bot trials."""
     val = _rows(out / "neo" / "assist_validation.jsonl")
     test = _rows(out / "neo" / "assist_test.jsonl")
     rows = [r for r in val + test if r.get("set") == "water"]
@@ -762,8 +753,8 @@ def main(argv=None):
     ap.add_argument("--force", action="store_true", help="write even without the training PC's runs/ folder")
     a = ap.parse_args(argv)
     if not (RUNS / a.main / "eval_log.csv").exists() and not a.force:
-        raise SystemExit(f"{RUNS / a.main} is missing: this checkout does not have the training PC's runs/, and the report "
-                         "would drop the sections built from them. Run `python -m parkour.handoff` instead, or pass --force.")
+        raise SystemExit(f"Missing {RUNS / a.main / 'eval_log.csv'}. Rebuilding would drop results. "
+                         "Use `python -m parkour.result_tables` to read the archive, or --force for a partial report.")
     out = Path(a.out)
     (out / "figures").mkdir(parents=True, exist_ok=True)
 
@@ -1055,11 +1046,6 @@ def main(argv=None):
 
     (out / "README.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
-    if out.resolve() == (ROOT / "results").resolve():
-        try:
-            print(f"HANDOFF.md snapshot {'updated' if handoff.update() else 'already current'}.")
-        except (OSError, ValueError) as e:
-            print(f"HANDOFF.md snapshot not updated: {e}")
 
 
 if __name__ == "__main__":
