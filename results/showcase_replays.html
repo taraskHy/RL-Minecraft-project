@@ -596,7 +596,7 @@ function renderStats () {
   const rows = DATA.runs.map(r => {
     const es = EPS.filter(e => e.run === r.run)
     const count = k => es.filter(e => e.result === k).length
-    return `<tr><td>${policyOf(r.run).name}, ckpt ${r.checkpoint_iteration}</td><td>${es.length}</td><td>${count('success')}</td><td>${count('fell')}</td><td>${count('truncated')}</td><td>${Math.min(...es.map(e => e.course.level))}–${Math.max(...es.map(e => e.course.level))}</td></tr>`
+    return `<tr><td>${policyOf(r.run).name}, ckpt ${r.checkpoint_iteration}</td><td>${es.length}</td><td>${count('success')}</td><td>${count('fell')}</td><td>${count('truncated')}</td><td>${Math.min(...es.map(e => e.course.level))}-${Math.max(...es.map(e => e.course.level))}</td></tr>`
   })
   $('stats').innerHTML = '<thead><tr><th>Policy</th><th>Courses</th><th>Made it</th><th>Fell</th><th>Stalled</th><th>Levels</th></tr></thead><tbody>' + rows.join('') + '</tbody>'
   $('statsCap').textContent = `Counted from these ${EPS.length} recordings (${EPS.reduce((s, e) => s + e.frames.length, 0).toLocaleString('en')} frames) only: three showcase courses per level and policy. They are not the policies' test scores.`

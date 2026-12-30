@@ -9,7 +9,32 @@ matching the simulator on every course in that sample.
 [Design](docs/design.md) · [Results](results/README.md) ·
 [Data and weights](results/DATA.md) · [Key findings](TEAM_STATUS.md)
 
+## Contents
+
+1. [Replays](#replays)
+2. [How it works](#how-it-works)
+3. [Why PPO?](#why-ppo)
+4. [Results](#results)
+5. [Setup](#setup)
+6. [Reproduce the results](#reproduce-the-results)
+7. [Project files](#project-files)
+
+## Replays
+
+[Open the replay page](https://claude.ai/artifact/KMCJ1SbmmufZBdCquGn93N) to watch
+the videos and interactive 3D replays in the browser. These videos also download from the repository:
+
+- [The final policy in Minecraft on three courses](https://github.com/taraskHy/RL-Minecraft-project/raw/main/results/videos/real_minecraft_showcase_final.mp4) (35 s)
+- [The same courses with the learned router choosing the route](https://github.com/taraskHy/RL-Minecraft-project/raw/main/results/videos/real_minecraft_showcase_router.mp4) (35 s)
+- [A jump around the end of a wall, a neo](https://github.com/taraskHy/RL-Minecraft-project/raw/main/results/videos/real_minecraft_neo_level7.mp4) (14 s)
+- [A low ceiling, ice, slime and a ladder](https://github.com/taraskHy/RL-Minecraft-project/raw/main/results/videos/real_minecraft_new_skills_one_network.mp4) (58 s)
+- [Ten stages of training on one course](https://github.com/taraskHy/RL-Minecraft-project/raw/main/results/videos/ghost_race_00_tour.mp4) (16 s)
+
 ## How it works
+
+We built the whole system: a simulator that matches the bot's physics engine to
+rounding error, a generator of graded courses, a PPO jumping policy, a learned
+router and separate skills for neos, slime, posts and water.
 
 1. [Generate courses](parkour/courses.py) from jumps ranked by
    [difficulty](parkour/feasibility.py). The goal is to land on the last platform.
@@ -23,6 +48,11 @@ matching the simulator on every course in that sample.
    [offline bot](bridge/offline_bot.js) uses prismarine-physics. The
    [live bot](bridge/parkour_bot.js) uses Mineflayer on a local server.
    Server commands build and reset courses. During play the bot uses movement controls.
+5. [Choose the route](parkour/route_policy.py) when there is no course list.
+   After every landing the learned router scores nearby blocks and picks the
+   next platforms.
+6. [Switch to a skill](parkour/neo_skill.py) for a neo, slime, posts or water.
+   A second network plays the hard section, then hands back to the policy.
 
 ## Why PPO?
 
@@ -34,8 +64,8 @@ tick. We collect the fresh data PPO needs each iteration by running
 
 ## Results
 
-The final checkpoint is `obstacles-g995` iteration 699, selected on validation.
-Simulator columns cover 1,200 test courses each across levels 0–5. The two
+The final checkpoint is `obstacles-g995` iteration 699. We decided based on
+validation only. Simulator columns cover 1,200 test courses each across levels 0-5. The two
 Minecraft columns cover 60 courses each from the same sets.
 
 | Route input | Simulator, standard | Simulator, obstacles | Minecraft, standard | Minecraft, obstacles |
@@ -43,6 +73,28 @@ Minecraft columns cover 60 courses each from the same sets.
 | Course list | 98.4% | 95.2% | 59/60 | 57/60 |
 | [Greedy planner](parkour/planner.py) | 92.3% | 90.5% | 51/60 | 56/60 |
 | [Learned router](results/routing/README.md) | 97.8% | 95.0% | 57/60 | 56/60 |
+| **Fewer failures, router vs greedy** | **72%** | **47%** | **9 to 3** | **4 to 4** |
+
+**The router failed 58% fewer courses than the greedy planner**, 86 instead of
+206 across 2,400 [paired simulator tests](results/routing/router_test_paired.json).
+Even with the course list the policy fails 76. The planner fails 130 more,
+the router only 10 more.
+
+Beyond standard courses the first results were poor. Training on each new
+challenge changed that:
+
+| Courses with | Before | After |
+| --- | --- | --- |
+| Beams and pillars | 46.8% | 95.3% |
+| One wall jump (neo) | 0.0% | 82.8% |
+| Slime | 0.0% | 81.6% |
+| Thin posts | 2.8% | 89.1% |
+| Water | 2.4% | 90.3% |
+
+The first row is one stress test. In the others, "before" is the final policy
+alone on validation courses and "after" is the trained skill on test courses
+of the same kind. A neo is a jump around a wall, one of the mechanically
+hardest jumps we tested. The bot now finishes **82.8% of new courses with one neo**.
 
 With the course list, both bots also finished 3 of 4 hand-designed courses.
 The missed course requires jumps around walls (neos), absent from the final
@@ -50,7 +102,7 @@ policy's training. All 124 outcomes, including five failures, matched the
 [simulator check](parkour/live.py) that waits ten idle ticks like the bot.
 The full benchmark starts immediately. The server made no corrections.
 The [physics comparison](results/physics_parity.json) measured a
-maximum position error of 1.42 × 10⁻¹⁴ blocks over 99,000 ticks.
+maximum position error of 1.42e-14 blocks over 99,000 ticks.
 
 See the [experiments](results/README.md) for ablations, tuning and specialist
 policies, and the [neo routing study](results/neo_routing/README.md) for

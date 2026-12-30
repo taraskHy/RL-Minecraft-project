@@ -2,8 +2,8 @@
 
 The [router](router_policy.pt) chooses platforms from local blocks and
 the goal. The [final policy](../final_policy.pt) executes each jump.
-Across 2,400 test courses in the GPU simulator, the router completed
-**120 more courses than the greedy planner** with the same jumper.
+Across 2,400 test courses in the GPU simulator, the router **failed 58% fewer
+courses than the greedy planner**, 86 instead of 206, with the same jumper.
 
 ## Simulator results
 
@@ -13,15 +13,15 @@ Across 2,400 test courses in the GPU simulator, the router completed
 
 | Split and family | Courses | Router | Greedy | Course list | Gain over greedy, points (95% CI) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Validation 2, standard](router_validation_route-full-f_it29_standard.json) | 1,800 | 97.89% | 92.78% | 97.89% | +5.1 (3.9–6.3) |
-| [Validation 5, obstacles](router_validation_route-full-f_it29_obstacles.json) | 1,800 | 95.56% | 89.00% | 95.56% | +6.6 (5.2–7.9) |
-| [Test 1, standard](router_test_standard.json) | 1,200 | 97.83% | 92.33% | 98.42% | +5.5 (4.0–7.0) |
-| [Test 4, obstacles](router_test_obstacles.json) | 1,200 | 95.00% | 90.50% | 95.25% | +4.5 (2.9–6.1) |
-| Test combined | 2,400 | 96.42% | 91.42% | 96.83% | +5.0 (3.9–6.1) |
+| [Validation 2, standard](router_validation_route-full-f_it29_standard.json) | 1,800 | 97.89% | 92.78% | 97.89% | +5.1 (3.9-6.3) |
+| [Validation 5, obstacles](router_validation_route-full-f_it29_obstacles.json) | 1,800 | 95.56% | 89.00% | 95.56% | +6.6 (5.2-7.9) |
+| [Test 1, standard](router_test_standard.json) | 1,200 | 97.83% | 92.33% | 98.42% | +5.5 (4.0-7.0) |
+| [Test 4, obstacles](router_test_obstacles.json) | 1,200 | 95.00% | 90.50% | 95.25% | +4.5 (2.9-6.1) |
+| Test combined | 2,400 | 96.42% | 91.42% | 96.83% | +5.0 (3.9-6.1) |
 
 Each pair uses the same course and the bots' `local` fall rule. Intervals
 use 10,000 bootstrap samples. The router alone finished 155 test courses
-and the planner alone finished 35 (exact McNemar p = 3.2 × 10⁻¹⁹).
+and the planner alone finished 35 (exact McNemar p = 3.2e-19).
 With the secondary `remaining` fall rule, the router completed 98.00% and
 95.17%, versus 94.67% and 92.42% for the planner.
 
@@ -44,16 +44,16 @@ ran once on each test set. Selection makes validation performance optimistic.
 
 | Run | Initialization and training | Full validation, standard / obstacles |
 | --- | --- | --- |
-| [A](router_validation_route-bc-a_it99.json) | PPO and imitation from scratch, greedy slots 2–3 | 97.33% / 94.50% at 99 |
-| [B](router_validation_route-fill-b_it134_paired.json) | A at 99, learned slots 2–3, lower entropy bonus | 97.56% / 95.56% at 134 |
+| [A](router_validation_route-bc-a_it99.json) | PPO and imitation from scratch, greedy slots 2-3 | 97.33% / 94.50% at 99 |
+| [B](router_validation_route-fill-b_it134_paired.json) | A at 99, learned slots 2-3, lower entropy bonus | 97.56% / 95.56% at 134 |
 | [C](runs/route-ppo-c/eval_log.csv) | B at 134, removed imitation for slot 1 | Screening scores fell |
 | [D](route_paired_fill-b-it134_vs_imit-d-it0104_validation.json) | Same start as B, PPO policy loss disabled | 97.28% / 95.50% at 104 |
-| [E](router_validation_route-ppo-e_it39_paired.json) | PPO alone from scratch, greedy slots 2–3 | 96.61% / 93.39% at 39 |
-| [F](runs/route-full-f/config.json) | PPO and imitation from scratch, learned slots 2–3 | 97.89% / 95.56% at 29 |
+| [E](router_validation_route-ppo-e_it39_paired.json) | PPO alone from scratch, greedy slots 2-3 | 96.61% / 93.39% at 39 |
+| [F](runs/route-full-f/config.json) | PPO and imitation from scratch, learned slots 2-3 | 97.89% / 95.56% at 29 |
 
 E beat greedy on both sets but declined after iteration 39. After the
 shared warm start, B's advantage over D was inconclusive (+0.2 points,
-95% CI −0.1 to +0.5, p = 0.36). The [oracle check](route_oracle_diagnostic_validation.json)
+95% CI -0.1 to +0.5, p = 0.36). The [oracle check](route_oracle_diagnostic_validation.json)
 uses course order to diagnose errors. The deployed router has no such input.
 
 ## Bot checks

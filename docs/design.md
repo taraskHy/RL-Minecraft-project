@@ -66,9 +66,9 @@ makes a stall a terminal failure.
 
 [The simulator study](../configs/jump_feasibility.json) tested 4,032
 scripted strategies per jump from a 1×1 block. Strategies varied start,
-aim, jump timing, sprint and release. Candidates covered gaps of 0–5
-blocks, height changes of −3 to +1, lateral offsets of 0–2 and square
-landings 1–3 blocks wide.
+aim, jump timing, sprint and release. Candidates covered gaps of 0-5
+blocks, height changes of -3 to +1, lateral offsets of 0-2 and square
+landings 1-3 blocks wide.
 
 The fraction of strategies that land determines difficulty. The generator
 uses the 194 of 243 types with a successful strategy, grouped into
@@ -78,7 +78,7 @@ A failed search from rest leaves open what a run-up or chained jump can do.
 
 ## 5. Courses and curriculum
 
-[Course generation](../parkour/courses.py) targets 5–12 training jumps
+[Course generation](../parkour/courses.py) targets 5-12 training jumps
 or 10 evaluation jumps. It can stop early if placement fails. Training
 requires at least two jumps. Each placement attempt samples an easier
 level with probability 0.5 when available. Turns have probability 0.25
@@ -98,7 +98,7 @@ set has 1,200 courses, including 49 shorter than ten jumps.
 
 ## 6. PPO training
 
-The actor and critic use separate 512–256–128 ELU networks and standardised
+The actor and critic use separate 512-256-128 ELU networks and standardised
 observations. The default update samples 16,384 environments for 32 ticks
 (524,288 samples), then runs four epochs of eight minibatches. PPO uses
 clip 0.2, entropy coefficient 0.005 and GAE λ = 0.95. The default discount

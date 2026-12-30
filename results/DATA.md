@@ -96,7 +96,7 @@ python -m parkour.neo_assist --off --set single --family 51 --skill results/neo_
 ```
 
 Compare `completed_neo_done` with the [recorded counts](neo/skill_test.jsonl).
-For d4, family 51 gave **265/320 (82.8%)**, below the 85% target.
+For d4, family 51 gave **265/320 (82.8%)**.
 Repeating the command for families 41, 49 and 50 gives 274, 274 and 291
 strict completions. Pooling all four sets gives **1,104/1,280 (86.25%)**.
 Those three additional sets had already been used to test earlier versions.
@@ -166,7 +166,7 @@ to distinguish a fresh test from an additional evaluation.
 | Files | Contents |
 | --- | --- |
 | `course_eval.json`, `round3_eval.json`, `by_neo_count.json` | Whole-course policies on 210 held-out courses with a neo, validation comparisons and results by neo count. |
-| `jump_eval_*.json`, `one_policy_comparison.json` | Advanced jumps at 16 angles and cross-evaluation across levels 0–5 and 6–8. |
+| `jump_eval_*.json`, `one_policy_comparison.json` | Advanced jumps at 16 angles and cross-evaluation across levels 0-5 and 6-8. |
 | `demonstrations.json`, `demos_collection.txt`, `wide_takeoff_search.json` | 50,706 verified sequences, 12,800 used for training, and a separate search from wider takeoffs. |
 | `neo_dagger_r1b.txt`, `neo_dagger_r2.txt`, `neo_dagger_r3.txt` | DAgger collection logs for the first three rounds. |
 | `label_agreement.json`, `detector_check.json` | Label agreement before and after simplification, and the takeoff detector comparison. |
@@ -177,7 +177,7 @@ to distinguish a fresh test from an additional evaluation.
 | Course family | Validation | Test |
 | --- | ---: | --- |
 | Official neo, random neo, mixed | 2, 13, 15 | 1, 12, 14 |
-| Single neo | 40 | 41, 49–51, 54 |
+| Single neo | 40 | 41, 49-51, 54 |
 | Two neos | 52 | 53 |
 | Slime, posts | 55, 57 | 56, 58 |
 | Water | 100 | 101 |

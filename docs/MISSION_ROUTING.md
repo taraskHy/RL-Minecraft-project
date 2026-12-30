@@ -3,7 +3,8 @@
 The router picks the next platform. The frozen [jump policy](../results/final_policy.pt)
 handles movement. On 2,400 held-out courses in the simulator, the
 [learned router](../results/routing/README.md) completed 96.42%, compared
-with 91.42% for the greedy planner and 96.83% with the course list.
+with 91.42% for the greedy planner and 96.83% with the course list. It failed
+58% fewer courses than the greedy planner, 86 instead of 206.
 
 ## 1. Perception
 
@@ -13,14 +14,14 @@ platforms. Each block needs air below and two clear blocks above. The planner
 clips platforms to the window and excludes overhead beams.
 
 [The router](../parkour/route_env.py) uses the same geometry, jump limits
-and visited platforms. It allows height changes from −3 to +1 blocks and
+and visited platforms. It allows height changes from -3 to +1 blocks and
 gaps up to `MAX_GAP[dy] + 0.5`. The default straight-path check excludes
 jumps around walls. [Neo routing](../results/neo_routing/README.md) handles
 those jumps separately.
 
 ## 2. Greedy baseline
 
-The greedy planner minimizes `horizontal gap − 2 × cos(angle to goal)` over
+The greedy planner minimizes `horizontal gap - 2 × cos(angle to goal)` over
 eligible platforms. [Validation trials](../results/planner/validation_tuning.jsonl)
 compared distance, difficulty, drop penalties, critic scores and lookahead.
 Lookahead gained as many standard courses as it lost on obstacles.
@@ -34,7 +35,7 @@ courses and 70.9% of obstacle courses.
 
 At the start and after landing on a new platform, the router fills the
 jumper's four platform slots with the current platform and up to three
-targets. The jumper sees progress as `1 − distance to goal / starting distance`.
+targets. The jumper sees progress as `1 - distance to goal / starting distance`.
 The environment still tracks the actual course for scoring and termination.
 
 Each visible platform has 45 features covering geometry, goal direction,
@@ -45,7 +46,7 @@ eligible platforms. The critic pools a separate set of encodings.
 
 ## 4. Training
 
-[Route PPO](../parkour/route_train.py) uses family 0, levels 0–5, 5–12 jumps
+[Route PPO](../parkour/route_train.py) uses family 0, levels 0-5, 5-12 jumps
 and a 30% obstacle probability per jump. Training excludes held-out course
 hashes. One transition spans the ticks between route decisions. Rewards
 exclude the environment's time cost, use a 0.997 discount per tick and
@@ -88,7 +89,7 @@ runs. Pass JSON arguments directly to Python to avoid `run.cmd` splitting them.
 
 [Route evaluation](../parkour/route_eval.py) plays one episode per course
 using argmax, zero settling ticks, a 200-tick stall limit and a 4,000-tick
-episode limit. Levels 0–5 have up to 10 jumps. Obstacle sets use a 50%
+episode limit. Levels 0-5 have up to 10 jumps. Obstacle sets use a 50%
 probability per jump.
 
 | Split | Standard family | Obstacle family | Courses per level per family |

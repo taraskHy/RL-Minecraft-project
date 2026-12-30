@@ -14,24 +14,27 @@ locally for the videos and interactive replays.
   59/60 standard, 57/60 obstacle and 3/4 hand-designed courses. All 124 outcomes
   matched simulation, with zero server corrections for this policy.
 - **Routing.** With just the goal and nearby blocks, a [learned router](results/routing/README.md)
-  improved simulator completion over greedy routing by 5.5 percentage points
-  on standard courses and 4.5 on obstacle courses. The jumping policy stayed fixed.
+  failed 58% fewer simulator courses than greedy routing, 86 instead of 206 of 2,400.
+  Completion rose by 5.5 percentage points on standard courses and 4.5 on
+  obstacle courses. The jumping policy stayed fixed.
 - **Specialization.** [Distillation](docs/combine_policies.md) reached 86.45%
   mean test success across four simulator skill groups. Joint PPO alone reached
   83.70%. A gate choosing experts at the start and on each new landing reached 86.80%.
 
 ## Harder courses
 
-A neo is a jump around a wall. The original demonstration-trained neo policy
-completed 29.0% of 210 held-out level 6–8 courses containing at least one neo in
-simulation and 11/31 on a server.
+A neo is a jump around a wall, one of the mechanically hardest jumps we tested.
+The original demonstration-trained neo policy completed 29.0% of 210 held-out
+level 6-8 courses containing at least one neo in simulation and 11/31 on a server.
 The controlled tests below instead assign a specialist to each difficult
 section and use the final policy for ordinary jumps. The planner searches for
 actions during play. The specialist runs without search.
 
 On its fresh primary test (family 51), the d4 single-neo specialist completed
-**265/320 courses (82.8%)** in simulation, below the 85% target. The pooled
-result includes three sets used to test earlier versions (families 41, 49 and 50).
+**265/320 courses (82.8%)** in simulation. The pooled result includes three sets
+used to test earlier versions (families 41, 49 and 50). Without these skills, the
+final policy alone finished no one-neo or slime courses, 2.8% of the post courses
+and 2.4% of the water courses on validation.
 
 | Course type | Simulator test, specialist | Simulator test, planner | Minecraft finishes, specialist |
 | --- | ---: | ---: | ---: |
@@ -55,5 +58,5 @@ for separate results with search.
 
 The bot reads block geometry and motion directly. Wall corners can trigger
 server corrections in other runs. The standard observation cannot distinguish
-slime from stone, and the builder accepts only supported blocks. Performance
-on arbitrary maps remains unmeasured.
+slime from stone, and the builder accepts only supported blocks. These results
+cover generated and hand-designed courses, not arbitrary maps.

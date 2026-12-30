@@ -868,7 +868,7 @@ function renderStats () {
   const agree = (list, p) => list.filter(id => new Set(recsP(id, p).map(r => BY[id][r].success).concat([BY[id][recsP(id, p)[0]].sim_success])).size === 1).length
   const sw = v => `<span class="sw" style="background: var(${v})"></span>`
   const placeHeads = PLACES.map(w => `<th>${(WHERE_LOOK[w] || { short: w }).short}</th>`).join('')
-  const cells = (list, p) => `<td>${list.length}</td>` + PLACES.map(w => { const r = recOf(p, w); return `<td>${r ? made(list, r) : '–'}</td>` }).join('') + `<td>${sim(list, p)}</td><td>${agree(list, p)}</td>`
+  const cells = (list, p) => `<td>${list.length}</td>` + PLACES.map(w => { const r = recOf(p, w); return `<td>${r ? made(list, r) : '-'}</td>` }).join('') + `<td>${sim(list, p)}</td><td>${agree(list, p)}</td>`
   const who = (k, p) => playersOfKind(k).length > 1 ? ` <span class="note">· ${PLAYER_LOOK[p].name}</span>` : ''
   // Under the "Never trained" heading a row needs only the shape's name.
   const rowLabel = k => k.set === 'untrained' ? cap(typeLabel(k.block_type)) : k.label
@@ -895,7 +895,7 @@ function renderStats () {
     const n = cs.reduce((s, c) => s + ownOf(c, f).length, 0)
     const placeCells = PLACES.map(w => {
       const r = recOf(p, w)
-      if (!r) return '<td>–</td>'
+      if (!r) return '<td>-</td>'
       const x = ownTally(cs, f, r)
       return `<td class="${x.passed < x.reached ? 'bad' : ''}">${x.passed}/${x.reached}</td>`
     }).join('')
@@ -911,7 +911,7 @@ function renderStats () {
     used.map(f => `${cap(FEAT[f].many)}: ${FEAT[f].about}`).join('. ') + '. The simulator’s summary records only its outcome and length per course, so it has no column here.' +
     (NEO_KINDS.length ? ' The one-neo courses’ neos done as neos are counted on the right.' : '')
   // Shaped platforms per block type: only the one network plays courses with shaped platforms.
-  const typeCells = list => `<td>${list.length}</td>` + PLACES.map(w => { const r = recOf('network', w); return `<td>${r ? made(list, r) : '–'}</td>` }).join('') + `<td>${sim(list, 'network')}</td>`
+  const typeCells = list => `<td>${list.length}</td>` + PLACES.map(w => { const r = recOf('network', w); return `<td>${r ? made(list, r) : '-'}</td>` }).join('') + `<td>${sim(list, 'network')}</td>`
   const typeRow = x => `<tr><td>${sw('--shape-' + x.name)}${cap(x.label)} <span class="note">· ${x.trained ? '' : 'never trained, '}${x.spec_count} specs</span></td><td>${typePlatforms(x.name)}</td>${typeCells(ids(c => c.typeCount[x.name]))}</tr>`
   const total = (label, xs) => xs.length ? `<tr><td>${label} <span class="note">· ${xs.reduce((s, x) => s + x.spec_count, 0)} specs</span></td><td>${xs.reduce((s, x) => s + typePlatforms(x.name), 0)}</td>${typeCells(ids(c => xs.some(x => c.typeCount[x.name])))}</tr>` : ''
   const span3 = 4 + PLACES.length // block type, platforms, courses, one column per place, simulator
@@ -937,7 +937,7 @@ function renderStats () {
     const neoEps = (p, w) => { const r = recOf(p, w); return r ? neoCs.map(c => BY[c.id][r]).filter(Boolean) : [] }
     const neoRow = p => `<tr><td>${cap(PLAYER_LOOK[p].name)}</td><td>${neoCs.length}</td>` + PLACES.map(w => {
       const es = neoEps(p, w)
-      return es.length ? `<td>${es.filter(e => e.neo.done).length} · ${es.filter(e => e.success).length}</td>` : '<td>–</td>'
+      return es.length ? `<td>${es.filter(e => e.neo.done).length} · ${es.filter(e => e.success).length}</td>` : '<td>-</td>'
     }).join('') + '</tr>'
     $('neoStats').innerHTML = `<thead><tr><th>Player</th><th>Courses</th>${PLACES.map(w => `<th>${(WHERE_LOOK[w] || { short: w }).short}: done · made</th>`).join('')}</tr></thead><tbody>${ps.map(neoRow).join('')}</tbody>`
     const all = ps.flatMap(p => PLACES.flatMap(w => neoEps(p, w)))
@@ -1035,7 +1035,7 @@ function renderNotes () {
     `Recordings made with <code>parkour.live --courses-file</code>: ${runs}. `
   $('notes').innerHTML = text +
     'Every frame is drawn at the recorded feet position, with the recorded velocity and state (Y up, one unit per block, 20 ticks per second, rounded to 6 decimals here): frame 0 is the start state, frame t + 1 the state after the action of tick t. ' +
-    'The facing, a compass bearing (0° north, −Z; 90° east, +X), is reconstructed: the start facing plus each action’s turn (a positive step turns left), wrapped after every turn as the bots do. ' +
+    'The facing, a compass bearing (0° north, -Z; 90° east, +X), is reconstructed: the start facing plus each action’s turn (a positive step turns left), wrapped after every turn as the bots do. ' +
     'The platform reached is reconstructed with the bots’ standing rule: on the ground at a platform’s top height with the 0.6 × 0.6 hitbox overlapping its footprint (a shaped block’s own top and footprint; for stairs the upper step’s height); any overlap counts, so a ladder climb ends as the bot steps from the ladder’s top onto the goal’s edge. ' +
     'The bot is drawn inside its 0.6 × 1.8 × 0.6 hitbox (the outline), the box the physics collides and stands on; the figure is narrower than that box. The figure’s lowest point is at the recorded feet height on every frame, and its legs swing with the recorded speed only while the replay plays. ' +
     `The physics moves vertically first, at the previous tick’s x and z, and then sideways, so a tick can land on a block and end past its edge, still on the ground: ${EDGE.past.toLocaleString('en')} of the ${EDGE.grounded.toLocaleString('en')} grounded frames here (the readouts say so on those ticks). ` +

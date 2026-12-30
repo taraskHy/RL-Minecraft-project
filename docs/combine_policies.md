@@ -13,10 +13,10 @@ curriculum and logs distinguish overlapping local levels.
 
 | Group | Local levels | Global IDs | Teacher |
 | --- | --- | --- | --- |
-| Basic | 0–5 | 0–5 | `g995-ice` |
-| Advanced (neos, run-ups, wide jumps) | 6–8 | 6–8 | `neo_policy` |
-| Extra (head hitters, ice run-ups, shapes, slime, ladders) | 6–11 | 9–14 | `g995-extra` |
-| Ice evaluation | Basic 0–5 | 15–20 | Evaluated separately |
+| Basic | 0-5 | 0-5 | `g995-ice` |
+| Advanced (neos, run-ups, wide jumps) | 6-8 | 6-8 | `neo_policy` |
+| Extra (head hitters, ice run-ups, shapes, slime, ladders) | 6-11 | 9-14 | `g995-extra` |
+| Ice evaluation | Basic 0-5 | 15-20 | Evaluated separately |
 
 Both runs started from `g995-extra` and used a uniform curriculum.
 The adaptive curriculum can stall at level 7 before it reaches later
@@ -28,7 +28,7 @@ these training distributions.
 
 ## 2. Distillation loss
 
-The student and teachers have 512–256–128 hidden layers and five action
+The student and teachers have 512-256-128 hidden layers and five action
 heads of sizes 3, 3, 2, 2 and 7. Each frozen teacher uses its own observation
 normaliser. Before the environment advances, [the trainer](../parkour/train.py)
 stores the current group's 17 teacher log probabilities per sample.

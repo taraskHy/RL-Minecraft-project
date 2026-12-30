@@ -213,7 +213,7 @@ The bots on the first 64 single-neo test courses, from the bots' start:
 
 The neo skill takes over one platform before the takeoff and returns control one platform after the target.
 `parkour.neo_assist --off --skill` uses the course list to trigger the switch. PPO training starts from
-the final policy's arrival states on families 60–69. The table counts strict completions on 320 CPU
+the final policy's arrival states on families 60-69. The table counts strict completions on 320 CPU
 validation courses (family 40).
 
 | Run | Snapshots (updates: strict count) | Best |

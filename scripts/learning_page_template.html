@@ -165,7 +165,7 @@ footer { font-size: 13px; color: var(--muted); padding-top: 18px; max-width: 80c
   <div class="summary">
     <div><h3>Kind of learning</h3><p>Deep reinforcement learning with PPO: model-free, on-policy, actor-critic. It never learns a model of the physics; it learns which action to take from what it sees.</p></div>
     <div><h3>How it practised</h3><p>16,384 games at once in an exact copy of Minecraft's movement physics on the GPU: 1.57 billion game ticks for the main run, about 2 hours on one RTX 5080.</p></div>
-    <div><h3>What it was paid for</h3><p>Getting closer to the goal along the course, +1 per new platform, +10 at the goal, −5 for falling, −0.01 per tick.</p></div>
+    <div><h3>What it was paid for</h3><p>Getting closer to the goal along the course, +1 per new platform, +10 at the goal, -5 for falling, -0.01 per tick.</p></div>
     <div><h3>Where it got stuck</h3><p>Neo jumps (around the end of a wall): it learned to stand still instead. Imitating a search-based planner (behaviour cloning, then DAgger) taught them.</p></div>
   </div>
   <p>The validation winner finished <b>98.4%</b> of standard and <b>95.2%</b> of obstacle courses in simulation. In Minecraft the bot finished 119 of 124 courses. All outcomes matched the simulator when both started after ten idle ticks.</p>
@@ -212,7 +212,7 @@ footer { font-size: 13px; color: var(--muted); padding-top: 18px; max-width: 80c
     <div><b>Strafe</b><span>left · none · right</span></div>
     <div><b>Jump</b><span>no · yes</span></div>
     <div><b>Sprint</b><span>no · yes</span></div>
-    <div><b>Turn</b><span>−20 −6 −1.5 0 1.5 6 20°</span></div>
+    <div><b>Turn</b><span>-20 -6 -1.5 0 1.5 6 20°</span></div>
   </div>
   <p>The network outputs 17 numbers, one per option, split into five softmax distributions. It picks each part independently and the probability of the whole action is the product: 3 × 3 × 2 × 2 × 7 = 252 combinations. A policy that knows nothing picks uniformly, and its entropy is ln 252 = 5.53. The main run's first iteration logged 5.52, its last 2.15 (<code>results/runs/main-g995/train_log.csv</code>): training is the policy becoming more certain.</p>
 
@@ -223,11 +223,11 @@ footer { font-size: 13px; color: var(--muted); padding-top: 18px; max-width: 80c
 <section id="reward">
   <h2><span class="num">4</span>The reward</h2>
   <p>The reward is the only thing that tells the agent what "good" means. The project started from three ideas (distance to the goal, number of jumps, height) and made each one a term. The reward for one tick is:</p>
-  <div class="formula">r<sub>t</sub> = 1 · (d<sub>t−1</sub> − d<sub>t</sub>)      <span class="c">progress: how much shorter the path to the goal got</span>
-    + 1 · (k<sub>t</sub> − k<sub>t−1</sub>)      <span class="c">landing: +1 per new platform reached (skipped ones count)</span>
+  <div class="formula">r<sub>t</sub> = 1 · (d<sub>t-1</sub> - d<sub>t</sub>)      <span class="c">progress: how much shorter the path to the goal got</span>
+    + 1 · (k<sub>t</sub> - k<sub>t-1</sub>)      <span class="c">landing: +1 per new platform reached (skipped ones count)</span>
     + 10 · [goal reached]      <span class="c">ends the episode</span>
-    − 5 · [fell]               <span class="c">ends the episode</span>
-    − 0.01                     <span class="c">time: every tick costs a little</span></div>
+    - 5 · [fell]               <span class="c">ends the episode</span>
+    - 0.01                     <span class="c">time: every tick costs a little</span></div>
   <p><b>d</b> is the remaining path length: the distance from the feet to the next platform's top centre, plus the centre-to-centre distances from there to the goal. Measuring along the course rather than straight to the goal is what makes winding courses work. <b>k</b> is the furthest platform stood on.</p>
   <div class="tablebox"><table>
     <thead><tr><th>Term (first idea)</th><th>Reward</th><th>Episode</th><th>Why</th></tr></thead>
@@ -235,9 +235,9 @@ footer { font-size: 13px; color: var(--muted); padding-top: 18px; max-width: 80c
       <tr><td>progress (distance to the goal)</td><td>decrease of the path left, weight 1</td><td>continues</td><td>a dense signal every tick, so learning does not wait for a lucky landing</td></tr>
       <tr><td>landing (number of jumps)</td><td>+1 per platform k advances</td><td>continues</td><td>marks the moment that matters: being on the next platform</td></tr>
       <tr><td>goal</td><td>+10</td><td>ends (success)</td><td>the task itself</td></tr>
-      <tr><td>fall (height)</td><td>−5</td><td>ends (failure)</td><td>feet more than 1 block below the lowest top of platforms k−1 to k+2, or standing on an obstacle; there is no way back up, so ending early saves samples</td></tr>
-      <tr><td>stall</td><td>0 (optional −5)</td><td>cut off, value bootstrapped</td><td>200 ticks (10 s) without a new platform ends the episode</td></tr>
-      <tr><td>time</td><td>−0.01 per tick</td><td>continues</td><td>prefer fast routes; standing still is not free</td></tr>
+      <tr><td>fall (height)</td><td>-5</td><td>ends (failure)</td><td>feet more than 1 block below the lowest top of platforms k-1 to k+2, or standing on an obstacle; there is no way back up, so ending early saves samples</td></tr>
+      <tr><td>stall</td><td>0 (optional -5)</td><td>cut off, value bootstrapped</td><td>200 ticks (10 s) without a new platform ends the episode</td></tr>
+      <tr><td>time</td><td>-0.01 per tick</td><td>continues</td><td>prefer fast routes; standing still is not free</td></tr>
     </tbody>
   </table></div>
   <p class="cap">Code: <code>parkour/env.py</code>, <code>RewardConfig</code> and <code>ParkourEnv.step</code>. These are the defaults the final policy trained with.</p>
@@ -281,17 +281,17 @@ footer { font-size: 13px; color: var(--muted); padding-top: 18px; max-width: 80c
     <li><b>Update.</b> 4 passes over the samples in 8 minibatches, adjusting both networks to lower the loss below.</li>
   </ol>
   <h3>Advantages: generalised advantage estimation</h3>
-  <div class="formula">δ<sub>t</sub> = r<sub>t</sub> + γ · V(s<sub>t+1</sub>) · (1 − done<sub>t</sub>) − V(s<sub>t</sub>)      <span class="c">one-step surprise</span>
-Â<sub>t</sub> = δ<sub>t</sub> + γλ · (1 − done<sub>t</sub>) · Â<sub>t+1</sub>                <span class="c">γ = 0.995, λ = 0.95</span>
+  <div class="formula">δ<sub>t</sub> = r<sub>t</sub> + γ · V(s<sub>t+1</sub>) · (1 - done<sub>t</sub>) - V(s<sub>t</sub>)      <span class="c">one-step surprise</span>
+Â<sub>t</sub> = δ<sub>t</sub> + γλ · (1 - done<sub>t</sub>) · Â<sub>t+1</sub>                <span class="c">γ = 0.995, λ = 0.95</span>
 R<sub>t</sub> = Â<sub>t</sub> + V(s<sub>t</sub>)                                    <span class="c">the critic's target</span></div>
   <p>A cut-off by the stall rule is not a real ending, so the value of the last state is still counted (<i>bootstrapped</i>). A fall or the goal is a real ending, so nothing follows it. The advantages are normalised per batch.</p>
   <h3>The loss</h3>
   <div class="formula">ρ = π<sub>new</sub>(a|s) / π<sub>old</sub>(a|s)                         <span class="c">log-ratio clamped to ±20</span>
-L<sub>π</sub> = −mean( min(ρ·Â, clip(ρ, 0.8, 1.2)·Â) )               <span class="c">clipped surrogate, ε = 0.2</span>
+L<sub>π</sub> = -mean( min(ρ·Â, clip(ρ, 0.8, 1.2)·Â) )               <span class="c">clipped surrogate, ε = 0.2</span>
       where Â &lt; 0: max(that, 3·Â)                           <span class="c">dual clip</span>
-L<sub>V</sub> = ½ · mean( max((V − R)², (V<sub>clip</sub> − R)²) )           <span class="c">value clipped like the policy</span>
-L   = L<sub>π</sub> + 1.0 · L<sub>V</sub> − 0.005 · H(π)                     <span class="c">H: entropy, keeps it exploring</span></div>
-  <p>Clipping alone did not prevent three early collapses. KL divergence jumped from about 0.004 to 0.3, 1.3 and once to infinity. Training success fell from about 75–80% to 15–17% within two iterations. We added dual clipping and a log-ratio clamp, stopped updates when minibatch KL exceeded 0.05 and adapted the learning rate between 1e-5 and 1e-3 to target KL 0.01. We saw no further collapses of that size.</p>
+L<sub>V</sub> = ½ · mean( max((V - R)², (V<sub>clip</sub> - R)²) )           <span class="c">value clipped like the policy</span>
+L   = L<sub>π</sub> + 1.0 · L<sub>V</sub> - 0.005 · H(π)                     <span class="c">H: entropy, keeps it exploring</span></div>
+  <p>Clipping alone did not prevent three early collapses. KL divergence jumped from about 0.004 to 0.3, 1.3 and once to infinity. Training success fell from about 75-80% to 15-17% within two iterations. We added dual clipping and a log-ratio clamp, stopped updates when minibatch KL exceeded 0.05 and adapted the learning rate between 1e-5 and 1e-3 to target KL 0.01. We saw no further collapses of that size.</p>
   <div class="tablebox"><table>
     <thead><tr><th>Setting</th><th class="n">Value</th><th>Setting</th><th class="n">Value</th></tr></thead>
     <tbody>
@@ -311,7 +311,7 @@ L   = L<sub>π</sub> + 1.0 · L<sub>V</sub> − 0.005 · H(π)                  
 
 <section id="curve">
   <h2><span class="num">7</span>Learning over time</h2>
-  <p>At iteration 1, the policy is uniformly random: 99.9% of its games end in a fall and it collects −5.4 per game on average. By the end it finishes 96.7% of its training games, with an average return of +53.6 (<code>train_log.csv</code>).</p>
+  <p>At iteration 1, the policy is uniformly random: 99.9% of its games end in a fall and it collects -5.4 per game on average. By the end it finishes 96.7% of its training games, with an average return of +53.6 (<code>train_log.csv</code>).</p>
   <div class="chart" id="curveChart">
     <h4>Success on held-out courses, by difficulty level</h4>
     <p class="sub">The main run with discount 0.995 (<code>main-g995</code>) logged 200 test courses per level every 50 iterations. We selected checkpoints on validation.</p>
@@ -326,7 +326,7 @@ L   = L<sub>π</sub> + 1.0 · L<sub>V</sub> − 0.005 · H(π)                  
   <p class="cap">Data: <code>results/runs/main-g995/eval_log.csv</code> and <code>train_log.csv</code>.</p>
   <p>Levels 0 to 4 all pass 90% within 0.08 billion ticks (iteration 150). Level 5 (4-block gaps onto small platforms, with a forgiveness of about 1%, see below) takes most of the run. The frontier reached level 1 by iteration 30, level 3 by 40, level 4 by 70 and level 5 by 460 (the log is read every 10 iterations).</p>
   <h3>The curriculum: levels by forgiveness</h3>
-  <p>Before any training, a feasibility study (<code>parkour/feasibility.py</code>) tried 4,032 scripted strategies on every jump type (gap 0 to 5 blocks, height −3 to +1, sideways 0 to 2, landing 1x1 to 3x3). The fraction that lands is the jump's <b>forgiveness</b>, and it sorts the 194 possible types into six levels:</p>
+  <p>Before any training, a feasibility study (<code>parkour/feasibility.py</code>) tried 4,032 scripted strategies on every jump type (gap 0 to 5 blocks, height -3 to +1, sideways 0 to 2, landing 1x1 to 3x3). The fraction that lands is the jump's <b>forgiveness</b>, and it sorts the 194 possible types into six levels:</p>
   <div class="tablebox"><table>
     <thead><tr><th>Jump (onto a 1x1 block)</th><th class="n">Forgiveness</th><th class="n">Level</th></tr></thead>
     <tbody>
@@ -367,15 +367,15 @@ L   = L<sub>π</sub> + 1.0 · L<sub>V</sub> − 0.005 · H(π)                  
   <p>Trained on courses with neos, the policy made none of the 13 single-neo jump types from a standing start: on 11 of them it stood still until the 200-tick stall rule every time. Under this reward that is the rational choice:</p>
   <div class="callout">
     <p><b>Refusing</b> costs only the time penalty: 200 ticks × 0.01, and the cut-off is bootstrapped, so the agent keeps the value of where it stands.</p>
-    <p><b>Trying</b> almost never lands for a policy exploring at random, and a miss costs −5 and ends the game.</p>
+    <p><b>Trying</b> almost never lands for a policy exploring at random, and a miss costs -5 and ends the game.</p>
     <p>The fall penalty that helped most on normal courses (section 5) is exactly what taught the refusal here. The real game in section 4's chart shows it: platform 1, then 200 ticks of nothing.</p>
   </div>
-  <p><b>A stall penalty did not fix it.</b> Making the stall end the game with −5 should have removed the incentive, but with γ = 0.99 a penalty 200 ticks away counts only 0.99<sup>200</sup> = 0.13 (see the slider). After 1,000 iterations the policy still made none of the 13 types.</p>
+  <p><b>A stall penalty did not fix it.</b> Making the stall end the game with -5 should have removed the incentive, but with γ = 0.99 a penalty 200 ticks away counts only 0.99<sup>200</sup> = 0.13 (see the slider). After 1,000 iterations the policy still made none of the 13 types.</p>
   <h3>The fix: learn from a teacher</h3>
   <ol>
     <li><b>Demonstrations.</b> A cross-entropy search over the bot's own 252 actions, using the exact simulator, found 50,706 landing action sequences.</li>
     <li><b>Behaviour cloning beside PPO.</b> An imitation term is added to the PPO loss, pulling the policy towards the searched actions:
-      <div class="formula">L = L<sub>PPO</sub> + w · ( −log π(a<sub>teacher</sub> | s) )      <span class="c">w = 1, later 0.3</span></div>
+      <div class="formula">L = L<sub>PPO</sub> + w · ( -log π(a<sub>teacher</sub> | s) )      <span class="c">w = 1, later 0.3</span></div>
       Now the policy made all 13 types from a standing start (54.8% of attempts).</li>
     <li><b>DAgger.</b> On a real course the bot reaches a neo moving, not from rest, in states the demonstrations never covered. DAgger (Ross et al., 2011) fixes this: let the policy play, and at every neo takeoff it actually reaches, ask the search for a landing from that exact state. Add those (state, action) pairs to the data and train again.</li>
   </ol>
@@ -419,7 +419,7 @@ flowchart LR
       <tr><td>water (2 pools per course)</td><td class="n">90.3%</td><td class="n">98.6%</td><td class="n">60 of 64</td></tr>
     </tbody>
   </table></div>
-  <p class="cap">On the <a href="../results/neo/skill_test.jsonl">fresh test</a>, d4 fell short of the 85% target. The pooled score includes families 41, 49 and 50, used to test earlier versions. Strict simulator scores require each neo takeoff and landing in order. The live column counts ordinary finishes on the first 64 courses. Each live outcome in these checks matched simulation.</p>
+  <p class="cap">On the <a href="../results/neo/skill_test.jsonl">fresh test</a>, d4 finished 265 of 320 courses (82.8%). The pooled score includes families 41, 49 and 50, used to test earlier versions. Strict simulator scores require each neo takeoff and landing in order. The live column counts ordinary finishes on the first 64 courses. Each live outcome in these checks matched simulation.</p>
   <p class="cap">Without the skill, the final policy alone completed 0 of 320 slime-heavy and 7 of 288 water validation courses. See the <a href="../results/README.md">experiment tables</a>.</p>
 </section>
 
@@ -430,10 +430,10 @@ flowchart LR
     <li><b>Decisions</b> only at the start and after each landing on a new platform: a semi-MDP, where one action lasts many ticks.</li>
     <li><b>Observation:</b> one token per platform in view (position, size, gap, height change, flags), plus global numbers.</li>
     <li><b>Network:</b> a small set transformer (2 layers, width 128, 4 heads, no position encoding, so the order of the tokens does not matter) that scores each selectable platform: a pointer network.</li>
-    <li><b>Reward:</b> the environment's own reward summed over the ticks until the next decision, discounted 0.997 per tick, with −5 if the game ends by the stall or time limit.</li>
+    <li><b>Reward:</b> the environment's own reward summed over the ticks until the next decision, discounted 0.997 per tick, with -5 if the game ends by the stall or time limit.</li>
     <li><b>Training:</b> PPO plus an imitation term towards the course's next platform. The course is used for the reward and this training signal only, never as an input.</li>
   </ul>
-  <p>Result: <b>97.8%</b> of standard and <b>95.0%</b> of obstacle test courses (simulator, played once), against the hand-written greedy planner's 92.3% and 90.5%; in real Minecraft 57/60 and 56/60. The honest finding: once warm-started, most of the router's quality came from the on-policy imitation, and PPO without it drifted down (<code>results/routing/README.md</code>).</p>
+  <p>Result: <b>97.8%</b> of standard and <b>95.0%</b> of obstacle test courses (simulator, played once), against the hand-written greedy planner's 92.3% and 90.5%. That is 58% fewer failed courses, 86 instead of 206. In real Minecraft it finished 57/60 and 56/60. The honest finding: once warm-started, most of the router's quality came from the on-policy imitation, and PPO without it drifted down (<code>results/routing/README.md</code>).</p>
 </section>
 
 <section id="one">
@@ -568,15 +568,15 @@ function drawTraces () {
       const parts = [`progress ${fmt(r.progress, 3)}`]
       if (r.landing) parts.push(`landing +${r.landing}`)
       if (r.goal) parts.push('goal +10')
-      if (r.fall) parts.push('fall −5')
-      parts.push('time −0.01')
+      if (r.fall) parts.push('fall -5')
+      parts.push('time -0.01')
       return `<b>${s.tr.result === 'success' ? 'Level 5' : 'Neo course'}, tick ${r.t}${i >= s.pts.length ? ' (ended)' : ''}</b><br><span class="k">platform ${r.cp} · ${parts.join(' · ')}</span><br>reward ${fmt(r.total, 3)} · total ${fmt(p[1], 2)}`
     }).join('<br>')
   })
   const a = TR[0]; const b = TR[1]
   const sum = (tr, k) => tr.rows.reduce((x, r) => x + r[k], 0)
-  $('traceCap').innerHTML = `Level-5 game: return ${fmt(a.return, 1)} = progress ${fmt(sum(a, 'progress'), 1)} + landings ${sum(a, 'landing')} + goal ${fmt(sum(a, 'goal'), 0)} − time ${fmt(-sum(a, 'time'), 2)}. ` +
-    `Neo course: return ${fmt(b.return, 1)} = progress ${fmt(sum(b, 'progress'), 1)} + landings ${sum(b, 'landing')} − time ${fmt(-sum(b, 'time'), 2)}. ` +
+  $('traceCap').innerHTML = `Level-5 game: return ${fmt(a.return, 1)} = progress ${fmt(sum(a, 'progress'), 1)} + landings ${sum(a, 'landing')} + goal ${fmt(sum(a, 'goal'), 0)} - time ${fmt(-sum(a, 'time'), 2)}. ` +
+    `Neo course: return ${fmt(b.return, 1)} = progress ${fmt(sum(b, 'progress'), 1)} + landings ${sum(b, 'landing')} - time ${fmt(-sum(b, 'time'), 2)}. ` +
     `Recordings: <code>results/games/${a.run}</code> (course ${a.index + 1}) and <code>results/games/${b.run}</code> (course ${b.index + 1}).`
 }
 

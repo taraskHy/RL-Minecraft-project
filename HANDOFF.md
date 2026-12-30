@@ -42,7 +42,7 @@ training. With `--test-once`, only the validation winner is tested at the end.
 | Standard and obstacles | 2 and 5 | 1 and 4 | Fraction reaching the goal. Training uses family 0, stress tests use 3. |
 | Ice in the four-group comparison | 17 | 16 | Basic courses with ice on 30% of platforms. |
 | Level 5 follow-up | 46 and 47 | Validation only | 2,000 courses each, with and without obstacles. Compare the mean across seeds. |
-| Single neo | 40 | 41, then 49–51 and 54 | 320 courses per set. A strict completion requires visiting the takeoff and target in order. |
+| Single neo | 40 | 41, then 49-51 and 54 | 320 courses per set. A strict completion requires visiting the takeoff and target in order. |
 | Two neos | 52 | 53 | Maximize strict completions among checkpoints with at least 280/320 on family 40. |
 | Slime and posts | 55 and 57 | 56 and 58 | Maximize each validation count separately over the same 92 checkpoints. |
 | Water | 100 | 101 | Best of 16 checkpoints on 288 validation courses. |
@@ -59,8 +59,8 @@ Ordinary platforms could be skipped. Requiring every platform would reduce
 the planner's family 41 count from 276 to 271. Each set balances 32 wall
 layouts across ten jump positions. The planner used all jumps, one retry,
 14 braking ticks, a 48-tick retry horizon and three restarts. The learned
-skill uses PPO on arrival states from separate training families 60–69 and
-70–79, with planner labels for DAgger. Ties favor earlier checkpoints.
+skill uses PPO on arrival states from separate training families 60-69 and
+70-79, with planner labels for DAgger. Ties favor earlier checkpoints.
 Version 3 scored 265/320 on its fresh test (family 51). Its four-set mean
 also includes three additional tests. See [skill evaluations](results/neo/skill_test.jsonl).
 
@@ -143,7 +143,7 @@ Update [the data index](results/DATA.md) when adding files.
 `python scripts/report_docx.py --pdf` exports [the report](docs/report_draft.md)
 to [Word](results/report_draft.docx) and [PDF](docs/report_draft.pdf).
 It uses Pandoc, python-docx, LibreOffice and pdftotext.
-The body should be 8–20 pages excluding references.
+The body should be 8-20 pages excluding references.
 
 ## 8. Archived runs and games
 

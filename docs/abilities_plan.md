@@ -8,7 +8,7 @@ the default physics, observations and rewards.
 ## Blocks and jump types
 
 `python -m parkour.feasibility --extra` builds the extra jump tables.
-`load_levels(extra=True)` adds levels 6–11, or 9–14 with advanced levels
+`load_levels(extra=True)` adds levels 6-11, or 9-14 with advanced levels
 enabled. Composite jumps end on stone so the next jump starts under
 the conditions used in the feasibility study.
 
@@ -56,7 +56,7 @@ checks the planned landing against its own physics before executing it.
 The bot needs a course list or learned router for this mode.
 
 [CPU simulator validation](../results/neo/assist_validation.jsonl) used
-`results/final_policy.pt`. Official courses contain a neo at levels 6–8.
+`results/final_policy.pt`. Official courses contain a neo at levels 6-8.
 Random courses mix ordinary jumps with neos and can contain none.
 
 | Planner | Official, family 2 | Random, family 13 |
@@ -94,10 +94,10 @@ tests use stone.
 
 | Run | Levels | Iteration | Validation | Standard test | Obstacle test |
 | --- | --- | ---: | ---: | ---: | ---: |
-| [g995-adv](../results/operations/g995-initial-comparison.json) | 0–8 | 99 | 81.78% | 82.28% | 78.72% |
-| [g995-ice](../results/operations/g995-initial-comparison.json) | 0–5 | 449 | 97.33% | 97.50% | 94.50% |
-| [g995-ice-s1](../results/operations/g995-ice-s1-comparison.json) | 0–5 | 949 | 97.67% | 97.25% | 95.42% |
-| [g995-extra](../results/operations/g995-extra-comparison.json) | 0–11 | 849 | 90.71% | 91.21% | 89.33% |
+| [g995-adv](../results/operations/g995-initial-comparison.json) | 0-8 | 99 | 81.78% | 82.28% | 78.72% |
+| [g995-ice](../results/operations/g995-initial-comparison.json) | 0-5 | 449 | 97.33% | 97.50% | 94.50% |
+| [g995-ice-s1](../results/operations/g995-ice-s1-comparison.json) | 0-5 | 949 | 97.67% | 97.25% | 95.42% |
+| [g995-extra](../results/operations/g995-extra-comparison.json) | 0-11 | 849 | 90.71% | 91.21% | 89.33% |
 
 [Combined training](combine_policies.md) compares policies on the same
 courses and includes a separate ice evaluation.
