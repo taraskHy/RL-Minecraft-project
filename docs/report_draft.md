@@ -151,7 +151,6 @@ epochs on each batch. Advantage actor-critic (A2C) typically updates once
 per rollout. Our [PPO implementation](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/train.py#L760-L815)
 uses up to four epochs, with early stopping when the policy changes too
 much. Parallel simulation on the GPU makes fresh rollouts practical.
-We did not benchmark A2C.
 
 Continuous motion and varied layouts make a table of states impractical.
 The [actor](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/model.py#L99-L131) represents 252 combinations with five action heads.
