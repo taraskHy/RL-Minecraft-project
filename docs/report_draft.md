@@ -618,16 +618,12 @@ The live samples are small and mainly check agreement with simulation.
 
 ## 9. Conclusion
 
-The PPO jumper finished **98.4% of unseen standard courses** in simulation.
-It completed 119 of 124 courses in Minecraft, matching simulation on
-every outcome. In the 2,400-course simulator comparison, learned routing
-cut failures by **58%** and finished 120 more courses than greedy planning.
+Our PPO jumper finished **98.4% of unseen standard courses** in simulation.
+In Minecraft it completed **119 of 124 courses**, matching simulation on every outcome.
 
-On a separate beam and pillar stress test, fine-tuning raised completion
-from 46.8% to 95.3%. For harder jumps we trained specialists to take
-over just the difficult segment. We compared the base policy with each
-skill on the same validation courses, then compared that skill with the
-search planner on the same test courses.
+Fine-tuning raised completion from 46.8% to 95.3% on a separate beam and
+pillar stress test. We compared each specialist with the base policy on
+the same validation courses and with the planner on the same test courses.
 
 | Challenge | Base validation | Skill validation | Skill test | Planner test |
 | --- | --- | --- | --- | --- |
@@ -636,9 +632,14 @@ search planner on the same test courses.
 | Posts | 9/320 | 285/320 | 285/320 | 311/320 |
 | Water | 7/288 | 268/288 | 260/288 | 284/288 |
 
-Without pausing to search, d4 finished **82.8%** of its fresh single-neo
-test courses. It passed the wall on 92.4% of courses where it reached
-takeoff. More than half its missed finishes came on the other jumps.
+**Our contributions**
+
+- We built a parallel PyTorch simulator and checked its movement against
+  Mineflayer's physics engine over 99,000 ticks.
+- We trained specialists for difficult jumps. Without search, d4 cleared
+  281 of the 304 walls it reached (92.4%) and finished **82.8%** of fresh single-neo courses.
+- We replaced greedy planning with a learned router, reducing failures by **58%**.
+  With the same jumper on 2,400 layouts, the bot completed **120 more courses**.
 
 ## Use of AI tools
 

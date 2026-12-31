@@ -273,8 +273,8 @@ the 31-course neo set.
   the body length (8 to 20 pages excluding references). It uses Pandoc,
   python-docx, LibreOffice and pdftotext.
 - `figures/` contains `training__v1_unstable_main-s0.png`, `main_learning_curve.png`,
-  `ablation_curves.png`, `jumps.png`, [routing failures](figures/routing_failures.png)
-  and [failures by level](figures/failures_by_level.png).
+  `ablation_curves.png`, `jumps.png`, [`routing_failures.png`](figures/routing_failures.png)
+  and [`failures_by_level.png`](figures/failures_by_level.png).
 - Open [`showcase.html`](showcase.html) for the project overview and
   [`learning.html`](learning.html) for the training method.
 
