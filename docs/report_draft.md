@@ -643,9 +643,9 @@ the same validation courses and with the planner on the same test courses.
 
 ## Use of AI tools
 
-The code, the experiments' bookkeeping and this text were written with AI
-coding assistants (OpenAI Codex, then Claude Code), directed and reviewed by
-the team; every number comes from a file in the repository.
+The code, experiment records and this report were written with AI assistance
+from OpenAI Codex and later Claude Code. The team directed and reviewed
+the work. Every reported number comes from a file in the repository.
 
 ## References
 
