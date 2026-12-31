@@ -143,6 +143,8 @@ def main(argv=None):
     try:
         tables = policy_lines(RESULTS) + runs_lines(RESULTS) + games_lines(RESULTS)
         if args.check:
+            # Check that tables load, expected summaries exist and DATA.md covers the archive.
+            # This reads saved scores without evaluating policies.
             incomplete = missing_summaries(RESULTS)
             if incomplete:
                 raise SystemExit("Missing summary.json in " + ", ".join(incomplete))

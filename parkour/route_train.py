@@ -2,13 +2,11 @@
 
     python -m parkour.route_train --run route-a --iterations 600
 
-The jumper is the final policy, frozen and deterministic (as on the bot). Each tick the jumper acts in
-ParkourEnv with its platform slots filled by parkour.route_env; at every route decision the route
-policy samples the next platform. A transition runs from one decision of a row to its next one (or
-the end of the episode); its reward is the environment's own reward summed over those ticks with
-discount ``gamma`` per tick, minus ``trunc_penalty`` when the episode ends by the stall or time limit
-(the evaluation counts those as failures). Advantages use GAE over decisions with discount
-``gamma ** ticks``.
+The frozen jumper acts deterministically every tick using platform slots filled by parkour.route_env.
+At each route decision the router samples the next platform.
+Until the next decision or episode end, the router accumulates rewards discounted by ``gamma`` per tick.
+By default it removes the jumper's time cost and deducts ``trunc_penalty`` on a stall or timeout.
+Evaluation counts both as failures. GAE discounts the next decision by ``gamma ** ticks``.
 
 Optional imitation (``--bc-coef``): a cross-entropy loss towards the course's next platform (the
 selectable token whose course index is the smallest above the player's progress). The course is

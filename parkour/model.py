@@ -129,6 +129,7 @@ class ActorCritic(nn.Module):
     def evaluate(self, obs_n: torch.Tensor, actions: torch.Tensor):
         """Log-probability, entropy and value of stored ``actions`` under the current policy (PPO update)."""
         logits = self.logits(obs_n)
+        # PPO uses the joint log-probability to compute one ratio for the full action each tick.
         logp, ent = 0.0, 0.0
         for i, lg in enumerate(logits):
             dist = torch.distributions.Categorical(logits=lg)

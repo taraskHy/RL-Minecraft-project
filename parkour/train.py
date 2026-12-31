@@ -730,7 +730,8 @@ def train(cfg: TrainConfig) -> Path:
         sampler.update(st[0], st[1])
         env.set_level_probs(sampler.probs())
 
-        # GAE.
+        # Cut GAE at every reset. For truncations, rew_buf already includes the discounted
+        # value of the final observation. The next observation belongs to a new course.
         adv = torch.zeros(T, N, device=dev)
         gae = torch.zeros(N, device=dev)
         for t in reversed(range(T)):
@@ -774,6 +775,7 @@ def train(cfg: TrainConfig) -> Path:
                     break
                 a = b_adv[idx]
                 surr = torch.min(ratio * a, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * a)
+                # For negative advantages, dual clipping limits the loss from a large probability ratio.
                 surr = torch.where(a < 0, torch.maximum(surr, cfg.dual_clip * a), surr)
                 pl = -surr.mean()
                 vc = b_val[idx] + (v - b_val[idx]).clamp(-cfg.clip, cfg.clip)
@@ -837,6 +839,7 @@ def train(cfg: TrainConfig) -> Path:
             "fps": int(T * N / dt), "episodes": int(eps),
             "success": frac(1), "fell": frac(2), "truncated": frac(3), "ep_len": frac(4), "ep_return": frac(5),
             "progress": frac(6),
+            # reward_per_tick includes truncation bootstraps. ep_return sums environment rewards only.
             "reward_per_tick": round(rew_buf.mean().item(), 4), "frontier": sampler.frontier,
             **{k: (round(v, 7) if isinstance(v, float) else v) for k, v in stats.items()},
         }

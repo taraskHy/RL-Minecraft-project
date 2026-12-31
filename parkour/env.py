@@ -746,6 +746,8 @@ class ParkourEnv:
         fell = fell | (obstacle & ~success)
 
         self.stall = torch.where(gained > 0, torch.zeros_like(self.stall), self.stall + 1)
+        # Statistics and info count all stalls and timeouts as truncated. The mask returned
+        # to PPO excludes penalised stalls because they end the episode without a bootstrap.
         truncated = ((self.stall >= self.cfg.stall_ticks) | (self.ticks >= self.cfg.max_ticks)) & ~success & ~fell
         stalled = truncated & (self.stall >= self.cfg.stall_ticks) & (cfg.stall > 0)
         terminal = success | fell | stalled

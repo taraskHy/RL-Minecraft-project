@@ -1083,7 +1083,8 @@ def summarize(res: dict) -> dict:
     and passed, by neos per course and (records with ``neo_done``) by level, and the searches. Records from before
     ``neo_done`` existed give the summary they gave then, so a split run's cached parts republish the same row."""
     pc = res["per_course"]
-    strict = all("neo_done" in c for c in pc)  # (not in the cached parts of runs from before it existed)
+    # A strict finish requires reaching the goal and visiting every neo's takeoff and target in order.
+    strict = all("neo_done" in c for c in pc)
     done = lambda c: int(c["success"] and c["neo_done"])  # noqa: E731
     out = {"courses": len(pc), "completed": sum(c["success"] for c in pc)}
     if strict:
@@ -1093,7 +1094,7 @@ def summarize(res: dict) -> dict:
                 "neo_jumps_passed": sum(c["neos_passed"] for c in pc),
                 "failed_at_a_neo": sum(c["stopped_at_neo"] for c in pc)})
     kinds = [c.get("stopped_at_kind") for c in pc if not c["success"] and c.get("stopped_at_kind")]
-    if kinds:  # the jump each failed course stopped before
+    if kinds:  # The last checkpoint identifies the next jump. It does not establish why the run ended.
         out["failed_at"] = {k: kinds.count(k) for k in sorted(set(kinds))}
     by, by_level = {}, {}
     for c in pc:
