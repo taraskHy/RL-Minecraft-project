@@ -15,17 +15,23 @@ the videos and interactive 3D replays in the browser. These videos also download
 
 ## 1. Introduction
 
-A Minecraft parkour course is a chain of platforms above a void. A single
-mistimed jump can end a run. Can an agent learn to complete new courses
-in simulation and repeat the same movements in Minecraft?
+Can an agent learn to jump between platforms in simulation and finish
+unfamiliar parkour courses in Minecraft?
 
 We trained a policy with proximal policy optimization (PPO) on generated
 courses. It completed **98.4% of 1,200 unseen standard courses** and
 **95.2% of 1,200 obstacle courses** in simulation. On a local Minecraft
 1.21.4 server, a Mineflayer bot completed 119 of 124 courses. All 124
 outcomes matched simulation, including the five failures.
-We then tested two harder problems, choosing a route without a platform
-list and jumping around walls.
+
+On 2,400 simulator courses, we kept the jumper fixed and replaced
+greedy route selection with a learned router. The bot finished **120
+more courses**, cutting failures from 206 to 86 **(58% fewer)**.
+
+![Unfinished courses with greedy routing, learned routing and a supplied route](../results/figures/routing_failures.png)
+
+*Figure 1. Failed courses by routing method. The supplied route gives
+the bot the platform order in advance.*
 
 ## 2. Related work
 
@@ -104,7 +110,8 @@ The course fixes the starting angle. Counters and *k* start at zero.
 
 **Observation.** The memoryless policy receives 255 values in the player's
 frame. Later platforms beyond its view and the counters remain hidden, so
-the process is partially observable.
+the process is partially observable. For example, the same view can
+occur one tick or 100 ticks before the stall limit.
 
 - Motion and contact state (6) and previous action (5).
 - Platforms *k* through *k*+3, with validity, goal flag, corners and height (44).
@@ -147,9 +154,23 @@ much. Parallel simulation on the GPU makes fresh rollouts practical.
 We did not benchmark A2C.
 
 Continuous motion and varied layouts make a table of states impractical.
-The [actor](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/model.py#L99-L131) represents 252 combinations
-with five independent action heads. PPO sums their log probabilities to
-compute the joint probability ratio.
+The [actor](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/model.py#L99-L131) represents 252 combinations with five action heads.
+Given observation $o$, the joint probability is
+$\pi(a\mid o)=\prod_{h=1}^{5}\pi_h(a_h\mid o)$.
+We sum the heads' log probabilities before comparing policies.
+
+**Policy update.** Let $r_t$ be the new probability of the sampled
+action divided by its rollout probability. Given estimated advantage
+$\hat A_t$, PPO averages the following term over the batch.
+
+$$
+L_t^{\text{clip}}=\min\left(r_t\hat A_t,\ \text{clip}(r_t,0.8,1.2)\hat A_t\right).
+$$
+
+For a jump with positive advantage, increasing its probability beyond
+1.2 times the old value earns no further gain in this term. For
+negative advantages, dual clipping bounds the term below by $3\hat A_t$.
+
 Generalised advantage estimation (Schulman et al., 2016) helps credit
 earlier actions, such as starting a sprint, for a later landing. We used
 λ = 0.95 to balance bias and variance and raised the default discount
@@ -161,6 +182,19 @@ environments × 32 ticks and four epochs of eight minibatches. PPO clipping
 is 0.2 and the entropy coefficient is 0.005. The level-5 follow-up, fourth
 DAgger round and section 7.10 used 8,192 environments × 64 ticks with 32
 minibatches (eight for the gate).
+
+**Episode boundaries.** At a goal or fall, future value is zero.
+At a time limit or ordinary stall, training adds the discounted value
+of the final observation before reset. This estimates the return if
+play continued. Advantage estimates stop at the reset. Evaluation
+counts every unfinished course as a failure.
+
+**Reward shaping.** With remaining distance $D_t$, our progress reward
+is $D_t-D_{t+1}$. Potential-based shaping with potential $-D_t$ would
+give $D_t-\gamma D_{t+1}$ (Ng et al., 1999). With $\gamma=0.995$,
+the expressions differ, so we evaluated shaping empirically. It cut
+the time to 80% success from 140 to 50 million ticks, with similar
+final scores (section 7.2).
 
 **Curriculum.** Each unlocked level has weight 1. The next has weight 3
 until success reaches 60% over at least 2,000 episodes. It then unlocks.
@@ -189,6 +223,23 @@ runs the policy independently after ten idle ticks to match the bot's
 start. The [full simulator benchmark](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/parkour/route_eval.py#L93-L106)
 starts immediately.
 
+**Simulator benchmark.** We supplied the platform order and used the
+final checkpoint selected on validation (section 7.3). Each set covers 1,200 courses.
+
+| Test courses | Completed | Success | 95% interval |
+| --- | --- | --- | --- |
+| [Standard](https://github.com/taraskHy/RL-Minecraft-project/blob/5b548454f0bfaba6694c92e2408f6d2c38ead6d2/results/runs/obstacles-g995/eval_log.csv#L15) | 1,181/1,200 | 98.42% | 97.67-99.08% |
+| [Obstacles](https://github.com/taraskHy/RL-Minecraft-project/blob/5b548454f0bfaba6694c92e2408f6d2c38ead6d2/results/runs/obstacles-g995/eval_obstacles_log.csv#L15) | 1,143/1,200 | 95.25% | 94.08-96.33% |
+
+We computed 95% bootstrap intervals for the fixed policy by resampling
+200 courses within each difficulty level. **Level 5 accounted for 51
+of 76 failures** (67.1%) on one sixth of the courses.
+Its failure rate was 12.75% versus 1.25% across levels 0-4.
+
+![Standard and obstacle failures at each difficulty level](../results/figures/failures_by_level.png)
+
+*Figure 2. Failed courses by difficulty, with 200 courses per bar.*
+
 ## 7. Results
 
 Unless labelled otherwise, results are simulator test scores using
@@ -208,7 +259,7 @@ one billion ticks lasted one evaluation.
 
 ![Held-out success per difficulty level during the main run](../results/figures/main_learning_curve.png)
 
-*Figure 1. Test success by difficulty every 50 updates of main-s0.*
+*Figure 3. Test success by difficulty every 50 updates of main-s0.*
 
 ### 7.2 Reward, curriculum and route ablations
 
@@ -226,7 +277,7 @@ the mean and range across seeds. Training time to 80% is in billions of ticks.
 
 ![Reward and curriculum ablation](../results/figures/ablation_curves.png)
 
-*Figure 2. Test success during training by ablation setting.*
+*Figure 4. Test success during training by ablation setting.*
 
 The fall penalty had the clearest effect among reward terms. Removing it
 cut level-5 success from 72.0% to 55.2%, with no overlap across seeds.
@@ -284,7 +335,7 @@ gap onto a 3×3 platform from 15 angles.
 
 ![Every jump type: the policy against scripted strategies](../results/figures/jumps.png)
 
-*Figure 3. Policy success versus scripted forgiveness for each jump type.
+*Figure 5. Policy success versus scripted forgiveness for each jump type.
 Dashed lines separate difficulty levels.*
 
 Stress tests used 100 new courses per level and style. Completion ranged
@@ -392,6 +443,11 @@ planner labels on these layouts. After two rounds the skill scored 86.6%
 on family 50. The next version, d4, completed **265/320 (82.8%)** on its
 [fresh primary test](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/neo/skill_test.jsonl#L6) (family 51).
 
+Of [304 courses where d4 reached takeoff](https://github.com/taraskHy/RL-Minecraft-project/blob/5b548454f0bfaba6694c92e2408f6d2c38ead6d2/results/neo/skill_details/single51-neo-skill-d4-u00400.json), it passed the wall on
+281 (92.4%). Of 55 failures, 16 came before the wall, 23 at the jump
+and 16 after landing. On family 51, d4 and the [planner](https://github.com/taraskHy/RL-Minecraft-project/blob/5b548454f0bfaba6694c92e2408f6d2c38ead6d2/results/neo/assist_details/single51-test-planner.json) both finished 240
+courses. Only d4 finished 25, only the planner 44 and neither 11.
+
 | Single-neo courses | Planner | Skill d4 | DAgger 4 alone |
 | --- | --- | --- | --- |
 | Validation 40 | 286/320 | 289/320 | 146/320 |
@@ -430,27 +486,29 @@ angle to the goal. It repeats this choice to fill later slots. It often
 skips a necessary platform to get closer to the goal.
 
 **Learned router.** An attention network scores the same candidates using
-geometry, flags and greedy costs. Each landing starts a decision in a
-semi-Markov process (Sutton et al., 1999). PPO uses rewards up to the next
-decision, a per-tick discount of 0.997 and a -5 stall penalty. Imitation
-of the next platform supplies a label during training only. We selected
-the best validation mean among 14 candidates subject to beating the planner
-on both sets (97.89% standard and 95.56% obstacle).
+geometry, flags and greedy costs. Landings occur at variable intervals,
+making routing a semi-Markov process (Sutton et al., 1999). The router
+accumulates rewards between decisions with a per-tick discount of 0.997.
+It removes the jumper's time cost and deducts 5 for a stall or timeout.
+Training combines PPO with imitation of the next platform. Of 14 candidates,
+we chose the highest validation mean that beat greedy on both sets
+(97.89% standard and 95.56% obstacle).
 
 **Direct policy.** We trained [`noroute-v2`](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/runs/noroute-v2/config.json#L48-L49)
 from scratch with both the platform slots and route progress hidden.
 It used a wider scan and a memory of three landings.
 Beams and pillars accounted for 10 of its 23 live obstacle failures.
 
-**The router failed 58% fewer courses than the planner**, 86 instead of 206
-across 2,400 [paired simulator tests](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/routing/router_test_paired.json#L33-L44).
-Even with the given list the policy fails 76. The planner fails 130 more,
-the router only 10 more. Wrong-platform failures fell from 80 to 12 on
-standard courses and 80 to 8 on obstacles. The gain is five percentage
-points (95% bootstrap interval over courses, 3.92-6.08 points). The router
-alone finished 155 courses and the planner alone finished 35 (McNemar
-p = 3.2e-19). Live router outcomes matched simulation with zero corrections.
-The last column compares the router with the planner.
+**The router completed 120 more courses than greedy planning.**
+On [2,400 paired simulator courses](https://github.com/taraskHy/RL-Minecraft-project/blob/b6a974798529a19c1b7f0bf521d4c8933f4a3dbb/results/routing/router_test_paired.json#L33-L44), the router alone finished 155 and
+greedy alone finished 35. Completion rose from 91.42% to 96.42%
+(+5.00 percentage points, paired 95% bootstrap interval 3.92-6.08
+points, McNemar p = 3.2e-19). Failures fell from 206 to 86.
+
+The router improved completion at every level on both sets. Levels 4
+and 5 accounted for half the gain. Failures [classified as wrong platform](https://github.com/taraskHy/RL-Minecraft-project/blob/5b548454f0bfaba6694c92e2408f6d2c38ead6d2/parkour/planner.py#L438-L456)
+fell by 87.5%, from 160 to 20. Other failures rose from 46 to 66.
+The last column compares failures with greedy planning.
 
 | Test set | Given list | Greedy | Router | Direct | Fewer failures |
 | --- | --- | --- | --- | --- | --- |
@@ -459,6 +517,12 @@ The last column compares the router with the planner.
 | Obstacles, 1,200 | 95.2% | 90.5% | 95.0% | 70.9% | 47% |
 | Standard, live | 59/60 | 51/60 | 57/60 | 55/60 | 9 to 3 |
 | Obstacles, live | 57/60 | 56/60 | 56/60 | 37/60 | 4 to 4 |
+
+The router closed **92% of the gap** between greedy planning (2,194
+finishes) and a supplied platform list (2,324). The router finished
+2,314 courses, including 45 the list missed. The list solved 55 that
+the router missed.
+All live router outcomes matched simulation with zero corrections.
 
 On validation, PPO alone beat the planner by 4.1 points but declined after
 its peak. From a shared starting checkpoint, adding PPO to imitation gave
@@ -492,22 +556,16 @@ the two systems as a whole.
 
 ### 7.11 Two neos, slime, posts and water
 
-We trained specialists on short segments as in section 7.8. Two neos
-appeared consecutively or one or two jumps apart. Training on both jumps
-together raised validation success from 208 to 251 of 320, versus 246
-for the planner. The selected skill (`neo_skill.pt`, update 350) also
-finished 278/320 fresh single-neo tests on family 54.
+Training on two neos together, with zero to two jumps between them,
+raised validation success from 208 to 251 of 320, versus 246 for the
+planner. The selected skill (`neo_skill.pt`, update 350) also finished
+278/320 fresh single-neo courses on family 54.
 
-Slime preserves speed on a bounce, but the standard observation cannot
-distinguish it from stone. Posts are only ⅛ to ½ block wide. Four rounds
-of slime training, the last two using planner labels, reached 275/320 on
-validation, below the 90% target. For drops, climbs and crossings in water,
-we added 100 water features to the observation. The water skill reached
-268/288 on validation in one round. The final policy alone completed
-0/320 slime, 9/320 post and 7/288 water courses on validation.
-
-Each test below ran once in simulation. Live checks used the first 64
-courses per set, except for posts, which we tested only in simulation.
+Slime preserves bounce speed. The standard observation omits block material.
+Four training rounds, two with planner labels, scored 275/320 on
+validation against a 90% target. Posts are ⅛ to ½ block wide. Adding
+100 water features for drops, climbs and crossings yielded 268/288
+in one round. Each test ran once. Live checks used the first 64 courses.
 
 | Test family | Skill without search | Planner | Live skill |
 | --- | --- | --- | --- |
@@ -516,9 +574,8 @@ courses per set, except for posts, which we tested only in simulation.
 | Posts (58) | 285/320 (89.1%) | 311/320 (97.2%) | Not tested |
 | Water (101) | 260/288 (90.3%) | 284/288 (98.6%) | 60/64 |
 
-With the router, the two-neo skill scored 240/320 in simulation and 50/64
-live. All offline and live outcomes in these checks matched simulation.
-The server made zero corrections.
+With routing, the two-neo skill scored 240/320 in simulation and 50/64
+live. Both bots matched simulation with zero server corrections.
 
 ## 8. Discussion and limitations
 
@@ -530,6 +587,11 @@ movement component first, which can change the landing. One mismatch
 predated the planner's corner check. The other three involved skills
 without that check. These results apply to Mineflayer on a local server.
 They do not cover remote servers or human controls.
+
+**Failure locations.** [Slime exits](https://github.com/taraskHy/RL-Minecraft-project/tree/5b548454f0bfaba6694c92e2408f6d2c38ead6d2/results/neo/skill_details) accounted for 51 of 59 slime failures and 26
+of 35 post failures. Each [post course](https://github.com/taraskHy/RL-Minecraft-project/blob/5b548454f0bfaba6694c92e2408f6d2c38ead6d2/parkour/slime.py#L170-L181) has four posts and two bounces. The
+other nine failures came on jumps onto posts. On water courses, 27 of
+28 failures came on ordinary jumps.
 
 **Exploration.** The fall penalty improved ordinary jumps but made waiting
 cheaper than attempting a difficult neo. Training on short segments from
@@ -557,31 +619,27 @@ The live samples are small and mainly check agreement with simulation.
 
 ## 9. Conclusion
 
-We built the whole system: a simulator that matches the bot's physics engine
-to rounding error, a generator of graded courses, a PPO jumping policy, a
-learned router and separate skills for neos, slime, posts and water. The final
-policy finished **98.4% of 1,200 unseen courses** in simulation and **59 of 60**
-on a local Minecraft server. All 124 live outcomes matched simulation.
+The PPO jumper finished **98.4% of unseen standard courses** in simulation.
+It completed 119 of 124 courses in Minecraft, matching simulation on
+every outcome. In the 2,400-course simulator comparison, learned routing
+cut failures by **58%** and finished 120 more courses than greedy planning.
 
-Beyond standard courses the first results were poor. Training on each new
-challenge changed that:
+On a separate beam and pillar stress test, fine-tuning raised completion
+from 46.8% to 95.3%. For harder jumps we trained specialists to take
+over just the difficult segment. We compared the base policy with each
+skill on the same validation courses, then compared that skill with the
+search planner on the same test courses.
 
-| Courses with | Before | After |
-| --- | --- | --- |
-| Beams and pillars | 46.8% | 95.3% |
-| One wall jump (neo) | 0.0% | 82.8% |
-| Slime | 0.0% | 81.6% |
-| Thin posts | 2.8% | 89.1% |
-| Water | 2.4% | 90.3% |
+| Challenge | Base validation | Skill validation | Skill test | Planner test |
+| --- | --- | --- | --- | --- |
+| One neo (d4) | 0/320 | 289/320 | 265/320 | 284/320 |
+| Slime | 0/320 | 275/320 | 261/320 | 305/320 |
+| Posts | 9/320 | 285/320 | 285/320 | 311/320 |
+| Water | 7/288 | 268/288 | 260/288 | 284/288 |
 
-The first row is one stress test. In the others, "before" is the final policy
-alone on validation courses and "after" is the trained skill on test courses
-of the same kind. When the bot must find its own route, the learned router
-fails 58% fewer courses than the greedy planner.
-
-The neo is one of the mechanically hardest jumps we tested. Even our search
-landed it only 1 to 8 times in its first successful batch of 16,384 attempts.
-The bot now finishes **82.8% of new courses with one neo**.
+Without pausing to search, d4 finished **82.8%** of its fresh single-neo
+test courses. It passed the wall on 92.4% of courses where it reached
+takeoff. More than half its missed finishes came on the other jumps.
 
 ## Use of AI tools
 

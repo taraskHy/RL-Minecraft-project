@@ -90,6 +90,48 @@ Only run `python -m parkour.report` with the full training archive. It
 copies logs and rebuilds the published tables and figures. For new runs,
 use a separate output directory with `--out`.
 
+## Analysis of archived results
+
+**Completion rates.** For iteration 699 in the [standard](runs/obstacles-g995/eval_log.csv)
+and [obstacle](runs/obstacles-g995/eval_obstacles_log.csv) logs, multiply each
+level's success rate by 200. Sum the six counts and divide by 1,200 per set.
+For a level with `k` finishes, resampling 200 courses with replacement gives
+a `Binomial(200, k/200)` finish count. Convolve the six distributions and
+divide the 2.5th and 97.5th percentiles by 1,200. These 95% bootstrap
+intervals measure variation across courses for a fixed policy.
+
+**Specialists.** Match `per_course` entries by family and index in the
+[deterministic course order](../parkour/neo_assist.py). For family 51,
+compare [d4](neo/skill_details/single51-neo-skill-d4-u00400.json) with
+the [planner](neo/assist_details/single51-test-planner.json). Strict finishes
+require both `success` and `neo_done`. For unsuccessful d4 courses, use
+`neos_reached` and `neos_passed` to distinguish stops before, at and after
+the wall. Across [specialists](neo/skill_details/), `stopped_at_kind` records
+the type of jump where a run ended.
+
+**Routing.** In the [paired simulator results](routing/router_test_paired.json),
+use `local.combined` for the bots' fall rule. Subtract the 35 greedy-only
+finishes from the 155 router-only finishes to get 120 additional completions.
+Dividing by 206 greedy failures gives the relative reduction in failures.
+
+## Reproducibility by experiment
+
+The repository includes the saved scores below. See the [final policy commands](../README.md#reproduce-the-results)
+and the [specialist, router and distillation commands](#reproduce-the-specialist-scores)
+for simulator evaluation. Each specialist runs alongside `final_policy.pt`.
+The original training inputs under the repository's `runs/` directory are
+separate from the logs in `results/runs/`.
+
+| Experiment | Saved results | Included evaluation weights | Original training inputs |
+| --- | --- | --- | --- |
+| Final PPO policy | [Standard and obstacles](runs/obstacles-g995/) | `final_policy.pt` | The [two-stage recipe](../README.md#retrain-on-a-gpu) generates the starting checkpoint for fine-tuning. |
+| Learned router | [Paired tests](routing/router_test_paired.json) | `routing/router_policy.pt` and `final_policy.pt` | The [router](routing/README.md#reproduce) trains from scratch with the included jumper. |
+| Wall jumps | [Strict finishes](neo/skill_test.jsonl) | `neo_skill_v3.pt` (d4), `neo_skill.pt` (t1) | External arrival states and planner labels for [d4](runs/neo-skill-d4/config.json) and [t1](runs/neo-skill-t1/config.json). |
+| Slime and posts | [Course outcomes](neo/skill_details/) | `slime_skill.pt`, `posts_skill.pt` | External [sp2 checkpoint, arrival states and planner labels](runs/slime-skill-sp3c/config.json). |
+| Water | [Course outcomes](neo/skill_details/water101-test-water_skill.json) | `water_skill.pt` | External [water arrival states](runs/water-skill-w1/config.json). |
+| Distilled policy | [Four groups](skills/combined_test_comparison.json) | `combined_policy.pt` | [Teachers](runs/combined-distill/config.json) include the shipped `neo_policy.pt` and external `g995-ice` and `g995-extra` checkpoints. |
+| Expert gate | [Original](runs/gate-r1/summary.json) and [swap](runs/gate-r1-swap1/summary.json) | Archive only. Evaluation requires the gate checkpoint and all seven experts. | External checkpoints for five [original](../configs/gate_experts.json) or six [post-swap](../configs/gate_experts_swap1.json) experts. The configs record exact paths and hashes. |
+
 ## Reproduce the specialist scores
 
 From the repository root, use the [simulator evaluator](../parkour/neo_assist.py)
@@ -231,7 +273,8 @@ the 31-course neo set.
   the body length (8 to 20 pages excluding references). It uses Pandoc,
   python-docx, LibreOffice and pdftotext.
 - `figures/` contains `training__v1_unstable_main-s0.png`, `main_learning_curve.png`,
-  `ablation_curves.png` and `jumps.png`.
+  `ablation_curves.png`, `jumps.png`, [routing failures](figures/routing_failures.png)
+  and [failures by level](figures/failures_by_level.png).
 - Open [`showcase.html`](showcase.html) for the project overview and
   [`learning.html`](learning.html) for the training method.
 

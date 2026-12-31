@@ -2,8 +2,11 @@
 
 The [router](router_policy.pt) chooses platforms from local blocks and
 the goal. The [final policy](../final_policy.pt) executes each jump.
-Across 2,400 test courses in the GPU simulator, the router **failed 58% fewer
-courses than the greedy planner**, 86 instead of 206, with the same jumper.
+Changing only the route selection let the same jumper finish **120 more
+courses out of 2,400**. The greedy planner failed 206 courses and the
+learned router failed 86, a **58% reduction** in the GPU simulator.
+
+![Failures out of 2,400 with greedy planning, learned routing and a supplied platform list](../figures/routing_failures.png)
 
 ## Simulator results
 
@@ -25,10 +28,28 @@ and the planner alone finished 35 (exact McNemar p = 3.2e-19).
 With the secondary `remaining` fall rule, the router completed 98.00% and
 95.17%, versus 94.67% and 92.42% for the planner.
 
-Wrong-platform failures fell from 80 to 12 on standard test courses and
-from 80 to 8 on obstacle courses. The router recorded 14 and 47 jump
-failures respectively. Five obstacle courses had no eligible target.
-The shared beam filter can exclude a valid landing.
+The router improved completion at every level on both sets. The largest
+gain was on standard level 5, from 165 to 184 finishes out of 200.
+Levels 4 and 5 together accounted for 60 of the 120 additional finishes.
+
+| [Failure classification](../../parkour/planner.py#L438-L456) | Greedy | Router |
+| --- | ---: | ---: |
+| Wrong platform | 160 | 20 |
+| Jump failure | 42 | 61 |
+| No eligible target | 4 | 5 |
+| **Total** | **206** | **86** |
+
+The wrong-platform count fell by **87.5%**, from 80 to 12 on standard
+courses and from 80 to 8 on obstacle courses. This category records a
+failed run where the first route discrepancy was choosing a different
+next platform from the course list. The shared beam filter can exclude
+a valid landing.
+
+With the platform order supplied, the jumper completed 2,324 courses.
+Greedy planning completed 2,194 and learned routing 2,314. That closed
+120 of the 130 courses separating greedy planning from the supplied
+route (92%). Comparing the router directly with the supplied list,
+45 courses succeeded only with the router and 55 only with the list.
 
 ## Checkpoint selection
 

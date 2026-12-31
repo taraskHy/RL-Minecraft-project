@@ -5,6 +5,10 @@ A PPO policy trained on procedurally generated courses finished **98.4%** of
 standard test courses in the simulator. In Minecraft it finished **59 of 60**,
 matching the simulator on every course in that sample.
 
+When the bot had to choose its route, the learned router finished **120 more
+courses than greedy planning** with the same jumping policy. Across 2,400
+simulator courses, failures fell from 206 to 86, a **58% reduction**.
+
 [Report](docs/report_draft.md) · [PDF](docs/report_draft.pdf) ·
 [Design](docs/design.md) · [Results](results/README.md) ·
 [Data and weights](results/DATA.md) · [Evaluation protocol](docs/design.md#evaluation-protocol)
@@ -75,26 +79,35 @@ Minecraft columns cover 60 courses each from the same sets.
 | [Learned router](results/routing/README.md) | 97.8% | 95.0% | 57/60 | 56/60 |
 | **Fewer failures, router vs greedy** | **72%** | **47%** | **9 to 3** | **4 to 4** |
 
-**The router failed 58% fewer courses than the greedy planner**, 86 instead of
-206 across 2,400 [paired simulator tests](results/routing/router_test_paired.json).
-Even with the course list the policy fails 76. The planner fails 130 more,
-the router only 10 more.
+![Failed courses out of 2,400 with the same jumper. Greedy planner 206, learned router 86, supplied route 76.](results/figures/routing_failures.png)
 
-Beyond standard courses the first results were poor. Training on each new
-challenge changed that:
+The [paired results](results/routing/router_test_paired.json) show the router
+finished 155 courses that greedy missed. Greedy finished 35 that the router
+missed. Completion rose from 91.42% to 96.42% (+5.00 percentage points,
+95% bootstrap interval 3.92-6.08 points). The router closed **92% of the gap**
+between greedy planning and receiving the platform order in advance.
+Failures [classified as wrong platform](parkour/planner.py#L438-L456)
+fell from 160 to 20, an 87.5% reduction.
 
-| Courses with | Before | After |
-| --- | --- | --- |
-| Beams and pillars | 46.8% | 95.3% |
-| One wall jump (neo) | 0.0% | 82.8% |
-| Slime | 0.0% | 81.6% |
-| Thin posts | 2.8% | 89.1% |
-| Water | 2.4% | 90.3% |
+With the course list, level 5 accounted for **51 of 76 failures** on just
+one sixth of the courses. See the [breakdown by level](results/figures/failures_by_level.png)
+and [calculation methods](results/DATA.md#analysis-of-archived-results).
 
-The first row is one stress test. In the others, "before" is the final policy
-alone on validation courses and "after" is the trained skill on test courses
-of the same kind. A neo is a jump around a wall, one of the mechanically
-hardest jumps we tested. The bot now finishes **82.8% of new courses with one neo**.
+On a separate beam and pillar stress test, fine-tuning raised completion
+from 46.8% to 95.3%. For harder terrain, we trained skills to control short
+segments. We compared the base policy with each skill on the same validation
+courses, then compared each skill with search on the same test courses.
+
+| Challenge | [Base validation](results/neo/assist_validation.jsonl) | [Skill validation](results/neo/skill_validation.jsonl) | [Skill test](results/neo/skill_test.jsonl) | [Planner test](results/neo/assist_test.jsonl) |
+| --- | ---: | ---: | ---: | ---: |
+| One wall jump (neo, d4) | 0/320 | 289/320 | 265/320 | 284/320 |
+| Slime | 0/320 | 275/320 | 261/320 | 305/320 |
+| Narrow posts and slime | 9/320 | 285/320 | 285/320 | 311/320 |
+| Water | 7/288 | 268/288 | 260/288 | 284/288 |
+
+On its [fresh test](results/neo/skill_details/single51-neo-skill-d4-u00400.json),
+d4 passed the wall on 281 of the 304 courses where it reached takeoff
+(92.4%) and finished **265 of 320 courses (82.8%)**.
 
 With the course list, both bots also finished 3 of 4 hand-designed courses.
 The missed course requires jumps around walls (neos), absent from the final
@@ -140,6 +153,9 @@ python -m pytest tests -q
 ```
 
 ## Reproduce the results
+
+The [experiment table](results/DATA.md#reproducibility-by-experiment) links
+each result to its evaluation weights and original training inputs.
 
 With the environment active, evaluate the [shipped weights](results/final_policy.pt).
 The first command runs the full 2,400-course simulator evaluation. Use
